@@ -315,32 +315,6 @@ fn test_create_amazon_bedrock_provider() {
     );
 }
 
-#[test]
-fn test_create_agentrouter_provider() {
-    assert_eq!(
-        ModelProviderInfo::create_agentrouter_provider(),
-        ModelProviderInfo {
-            name: AGENTROUTER_PROVIDER_NAME.to_string(),
-            base_url: Some(AGENTROUTER_BASE_URL.to_string()),
-            env_key: Some(AGENTROUTER_ENV_KEY.to_string()),
-            env_key_instructions: None,
-            experimental_bearer_token: None,
-            auth: None,
-            aws: None,
-            wire_api: WireApi::Chat,
-            query_params: None,
-            http_headers: None,
-            env_http_headers: None,
-            request_max_retries: None,
-            stream_max_retries: None,
-            stream_idle_timeout_ms: None,
-            websocket_connect_timeout_ms: None,
-            requires_openai_auth: false,
-            supports_websockets: false,
-        }
-    );
-}
-
 fn provider_auth_for_test() -> ModelProviderAuthInfo {
     ModelProviderAuthInfo {
         command: "token-fetcher".to_string(),
@@ -382,16 +356,6 @@ fn test_built_in_model_providers_include_amazon_bedrock() {
 }
 
 #[test]
-fn test_built_in_model_providers_include_agentrouter() {
-    let providers = built_in_model_providers(/*openai_base_url*/ None);
-
-    assert_eq!(
-        providers.get(AGENTROUTER_PROVIDER_ID),
-        Some(&ModelProviderInfo::create_agentrouter_provider())
-    );
-}
-
-#[test]
 fn test_merge_configured_model_providers_adds_custom_provider() {
     let custom_provider = ModelProviderInfo {
         name: "Custom".to_string(),
@@ -403,6 +367,30 @@ fn test_merge_configured_model_providers_adds_custom_provider() {
 
     let mut expected = built_in_model_providers(/*openai_base_url*/ None);
     expected.insert("custom".to_string(), custom_provider);
+
+    assert_eq!(
+        merge_configured_model_providers(
+            built_in_model_providers(/*openai_base_url*/ None),
+            configured_model_providers,
+        ),
+        Ok(expected)
+    );
+}
+
+#[test]
+fn test_merge_configured_model_providers_adds_custom_chat_provider() {
+    let custom_provider = ModelProviderInfo {
+        name: "Third Party Chat".to_string(),
+        base_url: Some("https://example.com/v1".to_string()),
+        env_key: Some("THIRD_PARTY_API_KEY".to_string()),
+        wire_api: WireApi::Chat,
+        ..ModelProviderInfo::default()
+    };
+    let configured_model_providers =
+        std::collections::HashMap::from([("third-party".to_string(), custom_provider.clone())]);
+
+    let mut expected = built_in_model_providers(/*openai_base_url*/ None);
+    expected.insert("third-party".to_string(), custom_provider);
 
     assert_eq!(
         merge_configured_model_providers(

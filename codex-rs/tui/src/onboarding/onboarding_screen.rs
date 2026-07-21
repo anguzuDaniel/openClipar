@@ -5,10 +5,10 @@
 //! events and enforces flow-level safety rules that cut across individual step
 //! widgets.
 //!
-//! In particular, onboarding quit handling has a text-entry guard for API-key
-//! input: the printable `q` quit key is treated as text input while the user is
-//! editing a non-empty API-key field, while control/alt chords remain available
-//! as explicit exit shortcuts.
+//! In particular, onboarding quit handling has a text-entry guard for the API
+//! provider setup flow: the printable `q` quit key is treated as text input
+//! while the user is editing a non-empty base URL or API-key field, while
+//! control/alt chords remain available as explicit exit shortcuts.
 
 use codex_app_server_client::AppServerEvent;
 use codex_app_server_client::AppServerRequestHandle;
@@ -29,6 +29,7 @@ use ratatui::widgets::Clear;
 use ratatui::widgets::WidgetRef;
 
 use codex_protocol::config_types::ForcedLoginMethod;
+use toml::Value as TomlValue;
 
 use crate::LoginStatus;
 use crate::app_server_session::AppServerSession;
@@ -102,6 +103,15 @@ struct ApiKeyEntryContext {
 }
 
 impl OnboardingScreen {
+    fn custom_openai_base_url(config: &Config) -> Option<String> {
+        config
+            .config_layer_stack
+            .effective_config()
+            .get("openai_base_url")
+            .and_then(TomlValue::as_str)
+            .map(str::to_string)
+    }
+
     pub(crate) async fn new(tui: &mut Tui, args: OnboardingScreenArgs) -> Self {
         let OnboardingScreenArgs {
             show_trust_screen,
@@ -129,6 +139,7 @@ impl OnboardingScreen {
                     highlighted_mode,
                     error: Arc::new(RwLock::new(None)),
                     sign_in_state: Arc::new(RwLock::new(SignInState::PickMode)),
+                    custom_openai_base_url: Self::custom_openai_base_url(&config),
                     login_status,
                     app_server_request_handle,
                     forced_login_method,

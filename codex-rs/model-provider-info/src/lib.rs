@@ -47,10 +47,6 @@ pub const AMAZON_BEDROCK_DEFAULT_BASE_URL: &str =
     "https://bedrock-mantle.us-east-1.api.aws/openai/v1";
 const AMAZON_BEDROCK_MANTLE_CLIENT_AGENT_HEADER: &str = "x-amzn-mantle-client-agent";
 const AMAZON_BEDROCK_MANTLE_CLIENT_AGENT_VALUE: &str = "codex";
-const AGENTROUTER_PROVIDER_NAME: &str = "AgentRouter";
-pub const AGENTROUTER_PROVIDER_ID: &str = "agentrouter";
-pub const AGENTROUTER_BASE_URL: &str = "https://co.agentrouter.org/v1";
-pub const AGENTROUTER_ENV_KEY: &str = "AGENTROUTER_API_KEY";
 pub const LEGACY_OLLAMA_CHAT_PROVIDER_ID: &str = "ollama-chat";
 pub const OLLAMA_CHAT_PROVIDER_REMOVED_ERROR: &str = "`ollama-chat` is no longer supported.\nHow to fix: replace `ollama-chat` with `ollama` in `model_provider`, `oss_provider`, or `--local-provider`.\nMore info: https://github.com/openai/codex/discussions/7782";
 
@@ -405,28 +401,6 @@ impl ModelProviderInfo {
         }
     }
 
-    pub fn create_agentrouter_provider() -> ModelProviderInfo {
-        ModelProviderInfo {
-            name: AGENTROUTER_PROVIDER_NAME.into(),
-            base_url: Some(AGENTROUTER_BASE_URL.into()),
-            env_key: Some(AGENTROUTER_ENV_KEY.into()),
-            env_key_instructions: None,
-            experimental_bearer_token: None,
-            auth: None,
-            aws: None,
-            wire_api: WireApi::Chat,
-            query_params: None,
-            http_headers: None,
-            env_http_headers: None,
-            request_max_retries: None,
-            stream_max_retries: None,
-            stream_idle_timeout_ms: None,
-            websocket_connect_timeout_ms: None,
-            requires_openai_auth: false,
-            supports_websockets: false,
-        }
-    }
-
     pub fn is_openai(&self) -> bool {
         self.name == OPENAI_PROVIDER_NAME
     }
@@ -467,12 +441,10 @@ pub fn built_in_model_providers(
     use ModelProviderInfo as P;
     let openai_provider = P::create_openai_provider(openai_base_url);
     let amazon_bedrock_provider = P::create_amazon_bedrock_provider(/*aws*/ None);
-    let agentrouter_provider = P::create_agentrouter_provider();
 
     [
         (OPENAI_PROVIDER_ID, openai_provider),
         (AMAZON_BEDROCK_PROVIDER_ID, amazon_bedrock_provider),
-        (AGENTROUTER_PROVIDER_ID, agentrouter_provider),
         (
             OLLAMA_OSS_PROVIDER_ID,
             create_oss_provider(DEFAULT_OLLAMA_PORT, WireApi::Responses),

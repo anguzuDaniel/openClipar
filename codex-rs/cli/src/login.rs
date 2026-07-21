@@ -9,6 +9,8 @@
 
 use codex_config::types::AuthCredentialsStoreMode;
 use codex_core::config::Config;
+use codex_core::config::edit::ConfigEdit;
+use codex_core::config::edit::ConfigEditsBuilder;
 use codex_login::AuthKeyringBackendKind;
 use codex_login::AuthRouteConfig;
 use codex_login::CLIENT_ID;
@@ -27,6 +29,7 @@ use std::io::IsTerminal;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
+use toml_edit::value;
 use tracing_appender::non_blocking;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;
@@ -198,6 +201,7 @@ pub async fn run_login_with_chatgpt(cli_config_overrides: CliConfigOverrides) ->
 pub async fn run_login_with_api_key(
     cli_config_overrides: CliConfigOverrides,
     api_key: String,
+    openai_base_url: Option<String>,
 ) -> ! {
     let config = load_config_or_exit(cli_config_overrides).await;
     let _login_log_guard = init_login_file_logging(&config);
@@ -205,6 +209,11 @@ pub async fn run_login_with_api_key(
 
     if matches!(config.forced_login_method, Some(ForcedLoginMethod::Chatgpt)) {
         eprintln!("{API_KEY_LOGIN_DISABLED_MESSAGE}");
+        std::process::exit(1);
+    }
+
+    if let Err(e) = persist_openai_base_url(&config, openai_base_url.as_deref()) {
+        eprintln!("Error updating OpenAI base URL: {e}");
         std::process::exit(1);
     }
 
@@ -223,6 +232,31 @@ pub async fn run_login_with_api_key(
             std::process::exit(1);
         }
     }
+}
+
+fn persist_openai_base_url(config: &Config, openai_base_url: Option<&str>) -> anyhow::Result<()> {
+    let Some(openai_base_url) = openai_base_url else {
+        return Ok(());
+    };
+
+    let edit = match openai_base_url.trim() {
+        "" => ConfigEdit::ClearPath {
+            segments: vec!["openai_base_url".to_string()],
+        },
+        base_url => {
+            url::Url::parse(base_url)
+                .map_err(|err| anyhow::anyhow!("invalid OpenAI base URL: {err}"))?;
+            ConfigEdit::SetPath {
+                segments: vec!["openai_base_url".to_string()],
+                value: value(base_url.to_string()),
+            }
+        }
+    };
+
+    ConfigEditsBuilder::new(&config.codex_home)
+        .with_edits(vec![edit])
+        .apply_blocking()
+        .map_err(|err| anyhow::anyhow!(format!("failed to persist config.toml: {err}")))
 }
 
 pub async fn run_login_with_access_token(

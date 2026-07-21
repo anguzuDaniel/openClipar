@@ -467,6 +467,10 @@ struct LoginCommand {
     )]
     with_api_key: bool,
 
+    /// Persist a custom OpenAI-compatible API base URL for API key login.
+    #[arg(long = "openai-base-url", value_name = "URL")]
+    openai_base_url: Option<String>,
+
     #[arg(
         long = "with-access-token",
         help = "Read the access token from stdin (e.g. `printenv CODEX_ACCESS_TOKEN | codex login --with-access-token`)"
@@ -1370,7 +1374,12 @@ async fn cli_main(
                         std::process::exit(1);
                     } else if login_cli.with_api_key {
                         let api_key = read_api_key_from_stdin();
-                        run_login_with_api_key(login_cli.config_overrides, api_key).await;
+                        run_login_with_api_key(
+                            login_cli.config_overrides,
+                            api_key,
+                            login_cli.openai_base_url,
+                        )
+                        .await;
                     } else if login_cli.with_access_token {
                         let access_token = read_access_token_from_stdin();
                         run_login_with_access_token(login_cli.config_overrides, access_token).await;

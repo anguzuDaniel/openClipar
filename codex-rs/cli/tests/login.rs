@@ -34,6 +34,11 @@ fn read_auth_json(codex_home: &Path) -> Result<Value> {
     Ok(serde_json::from_str(&auth_json)?)
 }
 
+fn read_config_toml(codex_home: &Path) -> Result<toml::Value> {
+    let config_toml = std::fs::read_to_string(codex_home.join("config.toml"))?;
+    Ok(toml::from_str(&config_toml)?)
+}
+
 #[test]
 fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
     let codex_home = TempDir::new()?;
@@ -55,6 +60,34 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
     assert_eq!(auth["OPENAI_API_KEY"], "sk-test");
     assert!(auth.get("tokens").is_none());
     assert!(auth.get("agent_identity").is_none());
+
+    Ok(())
+}
+
+#[test]
+fn login_with_api_key_can_persist_openai_base_url() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    write_file_auth_config(codex_home.path())?;
+
+    let mut cmd = codex_command(codex_home.path())?;
+    cmd.args([
+        "-c",
+        "forced_login_method=\"api\"",
+        "login",
+        "--with-api-key",
+        "--openai-base-url",
+        "https://example.com/v1",
+    ])
+    .write_stdin("sk-test\n")
+    .assert()
+    .success()
+    .stderr(contains("Successfully logged in"));
+
+    let config = read_config_toml(codex_home.path())?;
+    assert_eq!(
+        config["openai_base_url"].as_str(),
+        Some("https://example.com/v1")
+    );
 
     Ok(())
 }

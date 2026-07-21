@@ -144,6 +144,16 @@ pub(crate) fn build_oss_provider_edit(provider: &str) -> ConfigEdit {
     replace_config_value("oss_provider", serde_json::json!(provider))
 }
 
+pub(crate) fn build_openai_base_url_edit(base_url: Option<&str>) -> ConfigEdit {
+    match base_url
+        .map(str::trim)
+        .filter(|base_url| !base_url.is_empty())
+    {
+        Some(base_url) => replace_config_value("openai_base_url", serde_json::json!(base_url)),
+        None => clear_config_value("openai_base_url"),
+    }
+}
+
 pub(crate) async fn write_config_batch(
     request_handle: AppServerRequestHandle,
     edits: Vec<ConfigEdit>,

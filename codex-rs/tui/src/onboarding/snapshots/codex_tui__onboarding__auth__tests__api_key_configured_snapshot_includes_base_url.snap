@@ -1,0 +1,9 @@
+---
+source: tui/src/onboarding/auth.rs
+expression: terminal.backend()
+---
+✓ API key configured
+
+  Codex will use usage-based billing with your API key.
+
+  Base URL: https://example.com/v1
