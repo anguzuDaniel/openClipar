@@ -161,6 +161,18 @@ impl ChatWidget {
             });
         }
 
+        items.push(SelectionItem {
+            name: "Manage providers…".to_string(),
+            description: Some(
+                "Switch, add, or remove model providers (Claude, Gemini, and more)".to_string(),
+            ),
+            actions: vec![Box::new(|tx| {
+                tx.send(AppEvent::OpenProviderManager);
+            })],
+            dismiss_on_select: true,
+            ..Default::default()
+        });
+
         let header = self.model_menu_header(
             "Select Model",
             "Pick a quick auto mode or browse all models.",

@@ -144,14 +144,71 @@ pub(crate) fn build_oss_provider_edit(provider: &str) -> ConfigEdit {
     replace_config_value("oss_provider", serde_json::json!(provider))
 }
 
-pub(crate) fn build_openai_base_url_edit(base_url: Option<&str>) -> ConfigEdit {
-    match base_url
-        .map(str::trim)
-        .filter(|base_url| !base_url.is_empty())
-    {
-        Some(base_url) => replace_config_value("openai_base_url", serde_json::json!(base_url)),
-        None => clear_config_value("openai_base_url"),
+/// Build the dotted, quoted key path for a provider block:
+/// `model_providers."<id>"`.
+///
+/// The id is quoted (and internal quotes/backslashes escaped) so ids that
+/// contain dots or other punctuation still address a single table.
+pub(crate) fn provider_key_path(id: &str) -> String {
+    let escaped = id.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("model_providers.\"{escaped}\"")
+}
+
+/// Serialize a provider into a JSON object with all `null` fields removed.
+///
+/// The app-server config writer converts JSON to TOML and TOML has no null, so
+/// unset `Option` fields must be omitted rather than serialized as `null`.
+pub(crate) fn provider_to_json_object(
+    provider: &codex_model_provider_info::ModelProviderInfo,
+) -> JsonValue {
+    let mut value = serde_json::to_value(provider).unwrap_or(JsonValue::Null);
+    strip_nulls(&mut value);
+    value
+}
+
+fn strip_nulls(value: &mut JsonValue) {
+    if let JsonValue::Object(map) = value {
+        map.retain(|_, v| !v.is_null());
+        for v in map.values_mut() {
+            strip_nulls(v);
+        }
     }
+}
+
+/// Build edits that write (or replace) a provider block and, optionally, make
+/// it the active provider. Persisting the whole block lets built-in provider
+/// definitions and the model catalog stay untouched.
+pub(crate) fn build_provider_upsert_edits(
+    id: &str,
+    provider: &codex_model_provider_info::ModelProviderInfo,
+    set_active: bool,
+) -> Vec<ConfigEdit> {
+    let mut edits = vec![replace_config_value(
+        provider_key_path(id),
+        provider_to_json_object(provider),
+    )];
+    if set_active {
+        edits.push(replace_config_value(
+            "model_provider",
+            serde_json::json!(id),
+        ));
+    }
+    edits
+}
+
+/// Build edits that remove a provider block and, when it was the active
+/// provider, clear the dangling `model_provider` selector.
+pub(crate) fn build_provider_remove_edits(id: &str, was_active: bool) -> Vec<ConfigEdit> {
+    let mut edits = vec![clear_config_value(provider_key_path(id))];
+    if was_active {
+        edits.push(clear_config_value("model_provider"));
+    }
+    edits
+}
+
+/// Build the edit that sets the active provider selector.
+pub(crate) fn build_active_provider_edit(id: &str) -> ConfigEdit {
+    replace_config_value("model_provider", serde_json::json!(id))
 }
 
 pub(crate) async fn write_config_batch(

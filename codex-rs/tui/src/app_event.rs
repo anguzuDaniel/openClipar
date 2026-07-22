@@ -808,6 +808,48 @@ pub(crate) enum AppEvent {
         models: Vec<ModelPreset>,
     },
 
+    /// Open the model-provider manager (switch/edit/remove third-party providers).
+    OpenProviderManager,
+
+    /// Open the per-provider action menu (switch / edit base URL / remove).
+    OpenProviderActions {
+        id: String,
+    },
+
+    /// Open the picker of ready-made third-party provider presets.
+    OpenProviderPresetPicker,
+
+    /// Begin the fully-custom OpenAI-compatible provider flow (prompt for id).
+    AddCustomProvider,
+
+    /// Second step of the custom provider flow: prompt for the base URL.
+    AddCustomProviderBaseUrl {
+        id: String,
+    },
+
+    /// Prompt to edit the base URL of an existing user-defined provider.
+    EditProviderBaseUrl {
+        id: String,
+    },
+
+    /// Persist a provider definition under `[model_providers.<id>]` and,
+    /// optionally, make it the active provider.
+    PersistProviderSelection {
+        id: String,
+        provider: Box<codex_model_provider_info::ModelProviderInfo>,
+        set_active: bool,
+    },
+
+    /// Set the active `model_provider` selector.
+    SetActiveProvider {
+        id: String,
+    },
+
+    /// Remove a user-defined provider (and clear the selector when it was active).
+    RemoveProvider {
+        id: String,
+    },
+
     /// Open the confirmation prompt before enabling full access mode.
     OpenFullAccessConfirmation {
         preset: ApprovalPreset,

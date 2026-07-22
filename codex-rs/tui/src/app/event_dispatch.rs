@@ -1137,6 +1137,75 @@ impl App {
             AppEvent::OpenAllModelsPopup { models } => {
                 self.chat_widget.open_all_models_popup(models);
             }
+            AppEvent::OpenProviderManager => {
+                self.chat_widget.open_provider_manager_popup();
+            }
+            AppEvent::OpenProviderActions { id } => {
+                self.chat_widget.open_provider_actions_popup(id);
+            }
+            AppEvent::OpenProviderPresetPicker => {
+                self.chat_widget.open_provider_preset_picker();
+            }
+            AppEvent::EditProviderBaseUrl { id } => {
+                self.chat_widget.edit_provider_base_url_prompt(id);
+            }
+            AppEvent::AddCustomProvider => {
+                self.chat_widget.add_custom_provider_prompt();
+            }
+            AppEvent::AddCustomProviderBaseUrl { id } => {
+                self.chat_widget.add_custom_provider_base_url_prompt(id);
+            }
+            AppEvent::PersistProviderSelection {
+                id,
+                provider,
+                set_active,
+            } => {
+                self.persist_provider_selection(app_server, id, *provider, set_active)
+                    .await;
+            }
+            AppEvent::SetActiveProvider { id } => {
+                match crate::config_update::write_config_batch(
+                    app_server.request_handle(),
+                    vec![crate::config_update::build_active_provider_edit(&id)],
+                )
+                .await
+                {
+                    Ok(_) => {
+                        self.chat_widget.add_info_message(
+                            format!("Active model provider set to {id}"),
+                            Some("Restart or start a new chat for it to take effect.".to_string()),
+                        );
+                    }
+                    Err(err) => {
+                        let error = format_config_error(&err);
+                        tracing::error!(error = %error, "failed to set active provider");
+                        self.chat_widget
+                            .add_error_message(format!("Failed to set active provider: {error}"));
+                    }
+                }
+            }
+            AppEvent::RemoveProvider { id } => {
+                let was_active = self.chat_widget.config_ref().model_provider_id == id;
+                match crate::config_update::write_config_batch(
+                    app_server.request_handle(),
+                    crate::config_update::build_provider_remove_edits(&id, was_active),
+                )
+                .await
+                {
+                    Ok(_) => {
+                        self.chat_widget.add_info_message(
+                            format!("Removed model provider {id}"),
+                            /*hint*/ None,
+                        );
+                    }
+                    Err(err) => {
+                        let error = format_config_error(&err);
+                        tracing::error!(error = %error, "failed to remove provider");
+                        self.chat_widget
+                            .add_error_message(format!("Failed to remove provider: {error}"));
+                    }
+                }
+            }
             AppEvent::OpenFullAccessConfirmation {
                 preset,
                 return_to_permissions,
@@ -2396,6 +2465,44 @@ impl App {
     fn refresh_plugin_mentions_after_config_write(&mut self) {
         self.chat_widget.refresh_plugin_mentions();
         self.chat_widget.submit_op(AppCommand::reload_user_config());
+    }
+
+    /// Persist a provider block under `[model_providers.<id>]` (optionally
+    /// making it active) via the app server, then report the result.
+    async fn persist_provider_selection(
+        &mut self,
+        app_server: &mut AppServerSession,
+        id: String,
+        provider: codex_model_provider_info::ModelProviderInfo,
+        set_active: bool,
+    ) {
+        let env_key_hint = provider.env_key.clone();
+        match crate::config_update::write_config_batch(
+            app_server.request_handle(),
+            crate::config_update::build_provider_upsert_edits(&id, &provider, set_active),
+        )
+        .await
+        {
+            Ok(_) => {
+                let mut message = if set_active {
+                    format!("Added and activated model provider {id}")
+                } else {
+                    format!("Updated model provider {id}")
+                };
+                if set_active {
+                    message.push_str(". Start a new chat for it to take effect.");
+                }
+                let hint = env_key_hint
+                    .map(|env_key| format!("Set {env_key} in your environment before use."));
+                self.chat_widget.add_info_message(message, hint);
+            }
+            Err(err) => {
+                let error = format_config_error(&err);
+                tracing::error!(error = %error, "failed to persist provider");
+                self.chat_widget
+                    .add_error_message(format!("Failed to save provider: {error}"));
+            }
+        }
     }
 
     async fn apply_keymap_clear(&mut self, context: String, action: String) {

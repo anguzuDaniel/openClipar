@@ -45,8 +45,6 @@ use std::sync::RwLock;
 use uuid::Uuid;
 
 use crate::LoginStatus;
-use crate::config_update::build_openai_base_url_edit;
-use crate::config_update::write_config_batch;
 use crate::key_hint::KeyBinding;
 use crate::key_hint::KeyBindingListExt;
 use crate::motion::MotionMode;
@@ -84,7 +82,6 @@ pub(crate) enum SignInState {
     ChatGptDeviceCode(ContinueWithDeviceCodeState),
     ChatGptSuccessMessage,
     ChatGptSuccess,
-    ApiBaseUrlEntry(ApiKeyInputState),
     ApiKeyEntry(ApiKeyInputState),
     ApiKeyConfigured,
 }
@@ -232,7 +229,6 @@ pub(crate) struct AuthModeWidget {
     pub highlighted_mode: SignInOption,
     pub error: Arc<RwLock<Option<String>>>,
     pub sign_in_state: Arc<RwLock<SignInState>>,
-    pub custom_openai_base_url: Option<String>,
     pub login_status: LoginStatus,
     pub app_server_request_handle: AppServerRequestHandle,
     pub forced_login_method: Option<ForcedLoginMethod>,
@@ -288,12 +284,9 @@ impl AuthModeWidget {
 
     /// Returns whether the auth flow is currently in API-key entry mode.
     pub(crate) fn is_api_key_entry_active(&self) -> bool {
-        self.sign_in_state.read().is_ok_and(|guard| {
-            matches!(
-                &*guard,
-                SignInState::ApiBaseUrlEntry(_) | SignInState::ApiKeyEntry(_)
-            )
-        })
+        self.sign_in_state
+            .read()
+            .is_ok_and(|guard| matches!(&*guard, SignInState::ApiKeyEntry(_)))
     }
 
     /// Returns whether the API-key entry field currently contains any text.
@@ -301,8 +294,7 @@ impl AuthModeWidget {
         self.sign_in_state.read().is_ok_and(|guard| {
             matches!(
                 &*guard,
-                SignInState::ApiBaseUrlEntry(state) | SignInState::ApiKeyEntry(state)
-                    if !state.value.is_empty()
+                SignInState::ApiKeyEntry(state) if !state.value.is_empty()
             )
         })
     }
@@ -614,81 +606,19 @@ impl AuthModeWidget {
     }
 
     fn render_api_key_configured(&self, area: Rect, buf: &mut Buffer) {
-        let mut lines: Vec<Line> = vec![
+        let lines: Vec<Line> = vec![
             "✓ API key configured".fg(Color::Green).into(),
             "".into(),
             "  Codex will use usage-based billing with your API key.".into(),
+            "".into(),
+            "  Use /model to add or switch model providers and base URLs."
+                .dim()
+                .into(),
         ];
-        if let Some(base_url) = self.custom_openai_base_url.as_deref() {
-            lines.push("".into());
-            lines.push(Line::from(vec!["  Base URL: ".into(), base_url.cyan()]));
-        }
 
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
             .render(area, buf);
-    }
-
-    fn render_api_base_url_entry(&self, area: Rect, buf: &mut Buffer, state: &ApiKeyInputState) {
-        let [intro_area, input_area, footer_area] = Layout::vertical([
-            Constraint::Min(4),
-            Constraint::Length(3),
-            Constraint::Min(2),
-        ])
-        .areas(area);
-
-        let mut intro_lines: Vec<Line> = vec![
-            Line::from(vec![
-                "> ".into(),
-                "Use an OpenAI-compatible base URL".bold(),
-            ]),
-            "".into(),
-            "  Leave this blank to use the default OpenAI endpoint.".into(),
-            "  Enter a custom URL if your API key uses another provider.".into(),
-            "".into(),
-        ];
-        if state.prepopulated_from_env {
-            intro_lines.push("".into());
-        }
-        Paragraph::new(intro_lines)
-            .wrap(Wrap { trim: false })
-            .render(intro_area, buf);
-
-        let content_line: Line = if state.value.is_empty() {
-            vec!["Optional base URL".dim()].into()
-        } else {
-            Line::from(state.value.clone())
-        };
-        Paragraph::new(content_line)
-            .wrap(Wrap { trim: false })
-            .block(
-                Block::default()
-                    .title("Base URL")
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(Color::Cyan)),
-            )
-            .render(input_area, buf);
-
-        let mut footer_lines: Vec<Line> = vec![
-            Line::from(vec![
-                "  Press ".dim(),
-                self.confirm_binding().into(),
-                " to continue".dim(),
-            ]),
-            Line::from(vec![
-                "  Press ".dim(),
-                self.cancel_binding().into(),
-                " to go back".dim(),
-            ]),
-        ];
-        if let Some(error) = self.error_message() {
-            footer_lines.push("".into());
-            footer_lines.push(error.red().into());
-        }
-        Paragraph::new(footer_lines)
-            .wrap(Wrap { trim: false })
-            .render(footer_area, buf);
     }
 
     fn render_api_key_entry(&self, area: Rect, buf: &mut Buffer, state: &ApiKeyInputState) {
@@ -765,59 +695,6 @@ impl AuthModeWidget {
         {
             let mut guard = self.sign_in_state.write().unwrap();
             match &mut *guard {
-                SignInState::ApiBaseUrlEntry(state) => {
-                    if keys::CANCEL.is_pressed(*key_event) {
-                        *guard = SignInState::PickMode;
-                        self.set_error(/*message*/ None);
-                        should_request_frame = true;
-                    } else if keys::CONFIRM.is_pressed(*key_event) {
-                        let trimmed = state.value.trim().to_string();
-                        if !trimmed.is_empty()
-                            && let Err(err) = url::Url::parse(&trimmed)
-                        {
-                            self.set_error(Some(format!("Invalid base URL: {err}")));
-                            should_request_frame = true;
-                        } else {
-                            self.custom_openai_base_url =
-                                (!trimmed.is_empty()).then_some(trimmed.clone());
-                            let prefill_from_env = read_openai_api_key_from_env();
-                            *guard = SignInState::ApiKeyEntry(ApiKeyInputState {
-                                value: prefill_from_env.clone().unwrap_or_default(),
-                                prepopulated_from_env: prefill_from_env.is_some(),
-                            });
-                            self.set_error(/*message*/ None);
-                            should_request_frame = true;
-                        }
-                    } else {
-                        match key_event.code {
-                            KeyCode::Backspace => {
-                                if state.prepopulated_from_env {
-                                    state.value.clear();
-                                    state.prepopulated_from_env = false;
-                                } else {
-                                    state.value.pop();
-                                }
-                                self.set_error(/*message*/ None);
-                                should_request_frame = true;
-                            }
-                            KeyCode::Char(c)
-                                if key_event.kind == KeyEventKind::Press
-                                    && !key_event.modifiers.contains(KeyModifiers::SUPER)
-                                    && !key_event.modifiers.contains(KeyModifiers::CONTROL)
-                                    && !key_event.modifiers.contains(KeyModifiers::ALT) =>
-                            {
-                                if state.prepopulated_from_env {
-                                    state.value.clear();
-                                    state.prepopulated_from_env = false;
-                                }
-                                state.value.push(c);
-                                self.set_error(/*message*/ None);
-                                should_request_frame = true;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
                 SignInState::ApiKeyEntry(state) => {
                     if keys::CANCEL.is_pressed(*key_event) {
                         *guard = SignInState::PickMode;
@@ -881,7 +758,7 @@ impl AuthModeWidget {
 
         let mut guard = self.sign_in_state.write().unwrap();
         match &mut *guard {
-            SignInState::ApiBaseUrlEntry(state) | SignInState::ApiKeyEntry(state) => {
+            SignInState::ApiKeyEntry(state) => {
                 if state.prepopulated_from_env {
                     state.value = trimmed.to_string();
                     state.prepopulated_from_env = false;
@@ -905,14 +782,7 @@ impl AuthModeWidget {
         }
         self.set_error(/*message*/ None);
         let mut guard = self.sign_in_state.write().unwrap();
-        let base_url = self.custom_openai_base_url.clone().unwrap_or_default();
         match &mut *guard {
-            SignInState::ApiBaseUrlEntry(state) => {
-                if state.value.is_empty() {
-                    state.value = base_url;
-                    state.prepopulated_from_env = self.custom_openai_base_url.is_some();
-                }
-            }
             SignInState::ApiKeyEntry(state) => {
                 if state.value.is_empty() {
                     let prefill_from_env = read_openai_api_key_from_env();
@@ -925,9 +795,10 @@ impl AuthModeWidget {
                 }
             }
             _ => {
-                *guard = SignInState::ApiBaseUrlEntry(ApiKeyInputState {
-                    value: base_url,
-                    prepopulated_from_env: self.custom_openai_base_url.is_some(),
+                let prefill_from_env = read_openai_api_key_from_env();
+                *guard = SignInState::ApiKeyEntry(ApiKeyInputState {
+                    value: prefill_from_env.clone().unwrap_or_default(),
+                    prepopulated_from_env: prefill_from_env.is_some(),
                 });
             }
         }
@@ -945,26 +816,7 @@ impl AuthModeWidget {
         let sign_in_state = self.sign_in_state.clone();
         let error = self.error.clone();
         let request_frame = self.request_frame.clone();
-        let openai_base_url = self.custom_openai_base_url.clone();
         tokio::spawn(async move {
-            if let Err(err) = write_config_batch(
-                request_handle.clone(),
-                vec![build_openai_base_url_edit(openai_base_url.as_deref())],
-            )
-            .await
-            {
-                *error.write().unwrap() = Some(format!("Failed to save base URL: {err}"));
-                *sign_in_state.write().unwrap() = match openai_base_url {
-                    Some(base_url) => SignInState::ApiBaseUrlEntry(ApiKeyInputState {
-                        value: base_url,
-                        prepopulated_from_env: false,
-                    }),
-                    None => SignInState::ApiBaseUrlEntry(ApiKeyInputState::default()),
-                };
-                request_frame.schedule_frame();
-                return;
-            }
-
             match request_handle
                 .request_typed::<LoginAccountResponse>(ClientRequest::LoginAccount {
                     request_id: onboarding_request_id(),
@@ -1124,7 +976,6 @@ impl StepStateProvider for AuthModeWidget {
         let sign_in_state = self.sign_in_state.read().unwrap();
         match &*sign_in_state {
             SignInState::PickMode
-            | SignInState::ApiBaseUrlEntry(_)
             | SignInState::ApiKeyEntry(_)
             | SignInState::ChatGptContinueInBrowser(_)
             | SignInState::ChatGptDeviceCode(_)
@@ -1152,9 +1003,6 @@ impl WidgetRef for AuthModeWidget {
             }
             SignInState::ChatGptSuccess => {
                 self.render_chatgpt_success(area, buf);
-            }
-            SignInState::ApiBaseUrlEntry(state) => {
-                self.render_api_base_url_entry(area, buf, state);
             }
             SignInState::ApiKeyEntry(state) => {
                 self.render_api_key_entry(area, buf, state);
