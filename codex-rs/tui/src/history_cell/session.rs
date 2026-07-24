@@ -12,11 +12,6 @@ pub(crate) fn card_inner_width(width: u16, max_inner_width: usize) -> Option<usi
     Some(inner_width)
 }
 
-/// Render `lines` inside a border sized to the widest span in the content.
-pub(crate) fn with_border(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
-    with_border_internal(lines, /*forced_inner_width*/ None)
-}
-
 /// Render `lines` inside a border whose inner width is at least `inner_width`.
 ///
 /// This is useful when callers have already clamped their content to a
@@ -352,15 +347,44 @@ impl HistoryCell for SessionHeaderHistoryCell {
             return Vec::new();
         };
 
-        let make_row = |spans: Vec<Span<'static>>| Line::from(spans);
+        // Indent each row by two spaces so the borderless header stays aligned
+        // with the rest of the transcript.
+        let make_row = |spans: Vec<Span<'static>>| {
+            let mut row = vec![Span::from("  ")];
+            row.extend(spans);
+            Line::from(row)
+        };
 
-        // Title line rendered inside the box: ">_ openClipar (vX)"
-        let title_spans: Vec<Span<'static>> = vec![
-            Span::from(">_ ").dim(),
-            Span::from(crate::version::APP_NAME).bold(),
-            Span::from(" ").dim(),
-            Span::from(format!("(v{})", self.version)).dim(),
+        // Center a string within the header's clamped inner width, keeping the
+        // same two-space indent the other rows use so it lines up with the
+        // transcript rather than the full (possibly huge) render width.
+        let center_line = |content: &str, style: Style| -> Line<'static> {
+            let used = UnicodeWidthStr::width(content);
+            let pad = inner_width.saturating_sub(used) / 2;
+            Line::from(vec![
+                Span::from(format!("  {}", " ".repeat(pad))),
+                Span::styled(content.to_string(), style),
+            ])
+        };
+
+        // Large, centered ASCII-art title (figlet "small") in green + bold,
+        // followed by a centered version line.
+        const BANNER: [&str; 5] = [
+            "                    ___ _ _                ",
+            " ___ _ __  ___ _ _ / __| (_)_ __  __ _ _ _ ",
+            "/ _ \\ '_ \\/ -_) ' \\ (__| | | '_ \\/ _` | '_|",
+            "\\___/ .__/\\___|_||_\\___|_|_| .__/\\__,_|_|  ",
+            "    |_|                    |_|             ",
         ];
+        let banner_style = Style::default().green().bold();
+        let mut title_lines: Vec<Line<'static>> = BANNER
+            .iter()
+            .map(|row| center_line(row, banner_style))
+            .collect();
+        title_lines.push(center_line(
+            &format!("v{}", self.version),
+            Style::default().green(),
+        ));
 
         const CHANGE_MODEL_HINT_COMMAND: &str = "/model";
         const CHANGE_MODEL_HINT_EXPLANATION: &str = " to change";
@@ -410,12 +434,10 @@ impl HistoryCell for SessionHeaderHistoryCell {
         let dir = self.format_directory(Some(dir_max_width));
         let dir_spans = vec![Span::from(dir_prefix).dim(), Span::from(dir)];
 
-        let mut lines = vec![
-            make_row(title_spans),
-            make_row(Vec::new()),
-            make_row(model_spans),
-            make_row(dir_spans),
-        ];
+        let mut lines = title_lines;
+        lines.push(make_row(Vec::new()));
+        lines.push(make_row(model_spans));
+        lines.push(make_row(dir_spans));
 
         if self.yolo_mode {
             let permissions_label = format!("{PERMISSIONS_LABEL:<label_width$}");
@@ -425,7 +447,7 @@ impl HistoryCell for SessionHeaderHistoryCell {
             ]));
         }
 
-        with_border(lines)
+        lines
     }
 
     fn raw_lines(&self) -> Vec<Line<'static>> {
