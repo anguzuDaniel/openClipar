@@ -16,6 +16,17 @@ alias c := codex
 codex *args:
     cargo run --bin codex -- {args}
 
+# `codex` (fast build that tolerates loose third-party provider streams).
+# Uses the `fast` profile: no optimization (builds ~as fast as debug) but with
+# debug-assertions off, so stream-ordering checks log instead of panicking.
+alias cr := codex-fast
+codex-fast *args:
+    cargo run --profile fast --bin codex -- {args}
+
+# `codex` (fully optimized release build; slow to link).
+codex-release *args:
+    cargo run --release --bin codex -- {args}
+
 # `codex exec`
 exec *args:
     cargo run --bin codex -- exec {args}

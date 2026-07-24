@@ -137,6 +137,9 @@ impl HistoryCell for SessionInfoCell {
     }
 }
 
+// This is a rendering constructor whose parameters are independent display
+// flags; grouping them into a struct would not improve call-site clarity.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn new_session_info(
     config: &Config,
     requested_model: &str,
@@ -145,6 +148,7 @@ pub(crate) fn new_session_info(
     tooltip_override: Option<String>,
     auth_plan: Option<PlanType>,
     show_fast_status: bool,
+    model_provider_configured: bool,
 ) -> SessionInfoCell {
     // Header box rendered as history (so it appears at the very top)
     let header = SessionHeaderHistoryCell::new(
@@ -154,11 +158,22 @@ pub(crate) fn new_session_info(
         config.cwd.to_path_buf(),
         CODEX_CLI_VERSION,
     )
+    .with_model_provider_configured(model_provider_configured)
     .with_yolo_mode(has_yolo_permissions(
         session.approval_policy,
         &session.permission_profile,
     ));
     let mut parts: Vec<Box<dyn HistoryCell>> = vec![Box::new(header)];
+
+    // When no provider/model has been configured yet, guide the user to /auth
+    // before anything else. This replaces the usual getting-started tips.
+    if !model_provider_configured {
+        parts.push(Box::new(TooltipHistoryCell::new(
+            "use /auth to add a model provider to continue.".to_string(),
+            &config.cwd,
+        )));
+        return SessionInfoCell(CompositeHistoryCell { parts });
+    }
 
     if is_first_event {
         // Help lines below the header (new copy and list)
@@ -246,6 +261,7 @@ pub(crate) struct SessionHeaderHistoryCell {
     show_fast_status: bool,
     directory: PathBuf,
     yolo_mode: bool,
+    model_provider_configured: bool,
 }
 
 impl SessionHeaderHistoryCell {
@@ -282,7 +298,13 @@ impl SessionHeaderHistoryCell {
             show_fast_status,
             directory,
             yolo_mode: false,
+            model_provider_configured: true,
         }
+    }
+
+    pub(crate) fn with_model_provider_configured(mut self, configured: bool) -> Self {
+        self.model_provider_configured = configured;
+        self
     }
 
     pub(crate) fn with_yolo_mode(mut self, yolo_mode: bool) -> Self {
@@ -356,7 +378,13 @@ impl HistoryCell for SessionHeaderHistoryCell {
             label_width = label_width
         );
         let reasoning_label = self.reasoning_label();
-        let model_spans: Vec<Span<'static>> = {
+        let model_spans: Vec<Span<'static>> = if !self.model_provider_configured {
+            // No provider/model yet: don't show a model the user can't use.
+            vec![
+                Span::from(format!("{model_label} ")).dim(),
+                Span::from("no model added").dim(),
+            ]
+        } else {
             let mut spans = vec![
                 Span::from(format!("{model_label} ")).dim(),
                 Span::styled(self.model.clone(), self.model_style),

@@ -276,6 +276,10 @@ impl ChatWidget {
                 self.open_model_popup();
                 self.defer_input_until_settings_applied();
             }
+            SlashCommand::Providers => {
+                self.open_provider_manager_popup();
+                self.defer_input_until_settings_applied();
+            }
             SlashCommand::Personality => {
                 self.open_personality_popup();
                 self.defer_input_until_settings_applied();
@@ -382,6 +386,9 @@ impl ChatWidget {
             }
             SlashCommand::Quit | SlashCommand::Exit => {
                 self.request_quit_without_confirmation();
+            }
+            SlashCommand::Auth => {
+                self.app_event_tx.send(AppEvent::ShowAuth);
             }
             SlashCommand::Logout => {
                 self.app_event_tx.send(AppEvent::Logout);
@@ -1075,6 +1082,7 @@ impl ChatWidget {
             | SlashCommand::Compact
             | SlashCommand::Review
             | SlashCommand::Model
+            | SlashCommand::Providers
             | SlashCommand::Personality
             | SlashCommand::Plan
             | SlashCommand::Goal
@@ -1091,6 +1099,7 @@ impl ChatWidget {
             | SlashCommand::Memories
             | SlashCommand::Quit
             | SlashCommand::Exit
+            | SlashCommand::Auth
             | SlashCommand::Logout
             | SlashCommand::Mention
             | SlashCommand::Skills

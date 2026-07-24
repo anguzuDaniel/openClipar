@@ -407,6 +407,9 @@ impl App {
                         .add_error_message(format!("Logout failed: {err}"));
                 }
             },
+            AppEvent::ShowAuth => {
+                self.handle_show_auth(tui, app_server).await;
+            }
             AppEvent::FatalExitRequest(message) => {
                 return Ok(AppRunControl::Exit(ExitReason::Fatal(message)));
             }
@@ -1152,8 +1155,15 @@ impl App {
             AppEvent::AddCustomProvider => {
                 self.chat_widget.add_custom_provider_prompt();
             }
-            AppEvent::AddCustomProviderBaseUrl { id } => {
-                self.chat_widget.add_custom_provider_base_url_prompt(id);
+            AppEvent::EnterCustomProviderModel => {
+                self.chat_widget.enter_custom_provider_model_prompt();
+            }
+            AppEvent::ConfigureProviderConnection { id, provider } => {
+                self.chat_widget
+                    .configure_provider_connection_prompt(id, *provider);
+            }
+            AppEvent::SetProviderApiKey { id, provider } => {
+                self.chat_widget.set_provider_api_key_prompt(id, *provider);
             }
             AppEvent::PersistProviderSelection {
                 id,
@@ -2484,17 +2494,24 @@ impl App {
         .await
         {
             Ok(_) => {
-                let mut message = if set_active {
+                let provider_name = provider.name.clone();
+                let message = if set_active {
                     format!("Added and activated model provider {id}")
                 } else {
                     format!("Updated model provider {id}")
                 };
-                if set_active {
-                    message.push_str(". Start a new chat for it to take effect.");
-                }
                 let hint = env_key_hint
                     .map(|env_key| format!("Set {env_key} in your environment before use."));
                 self.chat_widget.add_info_message(message, hint);
+
+                // Activating a provider does not change the selected model, so
+                // the previous provider's default model id would carry over and
+                // the new provider would reject it. Prompt for a compatible
+                // model so the next turn works without a manual /model step.
+                if set_active {
+                    self.chat_widget
+                        .open_provider_models_popup_for(&id, &provider_name);
+                }
             }
             Err(err) => {
                 let error = format_config_error(&err);

@@ -1,5 +1,7 @@
+use super::apply_inline_api_key;
 use super::is_built_in_provider;
 use super::validate_custom_provider_id;
+use codex_model_provider_info::third_party::third_party_provider_preset;
 use pretty_assertions::assert_eq;
 
 #[test]
@@ -55,4 +57,33 @@ fn validate_custom_provider_id_rejects_duplicate() {
         validate_custom_provider_id("anthropic", &existing),
         Err("Provider `anthropic` already exists.".to_string())
     );
+}
+
+#[test]
+fn inline_api_key_replaces_env_var_auth() {
+    let mut provider = third_party_provider_preset("anthropic")
+        .expect("anthropic preset")
+        .provider;
+    assert_eq!(provider.env_key.as_deref(), Some("ANTHROPIC_API_KEY"));
+
+    apply_inline_api_key(&mut provider, "  sk-test-123  ");
+
+    assert_eq!(
+        provider.experimental_bearer_token.as_deref(),
+        Some("sk-test-123")
+    );
+    assert_eq!(provider.env_key, None);
+    assert_eq!(provider.env_key_instructions, None);
+}
+
+#[test]
+fn blank_api_key_keeps_env_var_auth() {
+    let mut provider = third_party_provider_preset("anthropic")
+        .expect("anthropic preset")
+        .provider;
+
+    apply_inline_api_key(&mut provider, "   ");
+
+    assert_eq!(provider.experimental_bearer_token, None);
+    assert_eq!(provider.env_key.as_deref(), Some("ANTHROPIC_API_KEY"));
 }

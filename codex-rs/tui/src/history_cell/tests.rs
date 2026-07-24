@@ -623,6 +623,7 @@ async fn session_info_uses_availability_nux_tooltip_override() {
         Some("Model just became available".to_string()),
         Some(PlanType::Free),
         /*show_fast_status*/ false,
+        /*model_provider_configured*/ true,
     );
 
     let rendered = render_transcript(&cell).join("\n");
@@ -645,6 +646,7 @@ async fn session_info_availability_nux_tooltip_snapshot() {
         Some("Model just became available".to_string()),
         Some(PlanType::Free),
         /*show_fast_status*/ false,
+        /*model_provider_configured*/ true,
     );
 
     let rendered = render_transcript(&cell).join("\n");
@@ -662,6 +664,7 @@ async fn session_info_first_event_suppresses_tooltips_and_nux() {
         Some("Model just became available".to_string()),
         Some(PlanType::Free),
         /*show_fast_status*/ false,
+        /*model_provider_configured*/ true,
     );
 
     let rendered = render_transcript(&cell).join("\n");
@@ -681,6 +684,7 @@ async fn session_info_hides_tooltips_when_disabled() {
         Some("Model just became available".to_string()),
         Some(PlanType::Free),
         /*show_fast_status*/ false,
+        /*model_provider_configured*/ true,
     );
 
     let rendered = render_transcript(&cell).join("\n");
@@ -1585,6 +1589,48 @@ fn session_header_indicates_yolo_mode() {
 
     let rendered = render_lines(&cell.display_lines(/*width*/ 80)).join("\n");
     insta::assert_snapshot!(rendered);
+}
+
+#[test]
+fn session_header_shows_no_model_when_provider_unconfigured() {
+    let cell = SessionHeaderHistoryCell::new(
+        "gpt-5".to_string(),
+        /*reasoning_effort*/ None,
+        /*show_fast_status*/ false,
+        std::env::temp_dir(),
+        "test",
+    )
+    .with_model_provider_configured(false);
+
+    let lines = render_lines(&cell.display_lines(/*width*/ 80));
+    let model_line = lines
+        .iter()
+        .find(|line| line.contains("model:"))
+        .expect("model line");
+
+    assert!(model_line.contains("no model added"));
+    assert!(!model_line.contains("gpt-5"));
+    assert!(!model_line.contains("/model"));
+}
+
+#[tokio::test]
+async fn session_info_unconfigured_provider_points_to_auth() {
+    let config = test_config().await;
+    let cell = new_session_info(
+        &config,
+        "gpt-5",
+        &session_configured_event("gpt-5"),
+        /*is_first_event*/ true,
+        /*tooltip_override*/ None,
+        Some(PlanType::Free),
+        /*show_fast_status*/ false,
+        /*model_provider_configured*/ false,
+    );
+
+    let rendered = render_transcript(&cell).join("\n");
+    assert!(rendered.contains("no model added"));
+    assert!(rendered.contains("/auth"));
+    assert!(!rendered.contains("To get started"));
 }
 
 #[test]

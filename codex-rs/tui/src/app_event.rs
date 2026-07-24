@@ -296,6 +296,9 @@ pub(crate) enum AppEvent {
     /// Request app-server account logout, then exit after it succeeds.
     Logout,
 
+    /// Launch the interactive sign-in / provider setup flow mid-session.
+    ShowAuth,
+
     /// Request to exit the application due to a fatal error.
     #[allow(dead_code)]
     FatalExitRequest(String),
@@ -822,9 +825,21 @@ pub(crate) enum AppEvent {
     /// Begin the fully-custom OpenAI-compatible provider flow (prompt for id).
     AddCustomProvider,
 
-    /// Second step of the custom provider flow: prompt for the base URL.
-    AddCustomProviderBaseUrl {
+    /// Prompt for a free-form model id to use with the active non-OpenAI provider.
+    EnterCustomProviderModel,
+
+    /// First step of the add/configure provider flow: confirm or edit the base
+    /// URL for the provider (pre-filled with the preset or existing value).
+    ConfigureProviderConnection {
         id: String,
+        provider: Box<codex_model_provider_info::ModelProviderInfo>,
+    },
+
+    /// Second step of the add/configure provider flow: capture the API key and
+    /// persist the provider. A blank key keeps environment-variable auth.
+    SetProviderApiKey {
+        id: String,
+        provider: Box<codex_model_provider_info::ModelProviderInfo>,
     },
 
     /// Prompt to edit the base URL of an existing user-defined provider.

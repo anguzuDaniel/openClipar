@@ -1,0 +1,13 @@
+---
+source: tui/src/onboarding/auth.rs
+expression: terminal.backend()
+---
+  Sign in
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Use your own API key
+     Add other providers later with /model
+
+  Press enter to continue

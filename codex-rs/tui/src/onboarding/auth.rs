@@ -89,6 +89,9 @@ pub(crate) enum SignInState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SignInOption {
     ChatGpt,
+    // Device-code login is no longer offered as a top-level menu choice, but the
+    // underlying flow is retained for potential reuse, so the variant stays.
+    #[allow(dead_code)]
     DeviceCode,
     ApiKey,
 }
@@ -289,6 +292,16 @@ impl AuthModeWidget {
             .is_ok_and(|guard| matches!(&*guard, SignInState::ApiKeyEntry(_)))
     }
 
+    /// Returns whether the auth flow is currently at the sign-in method menu.
+    ///
+    /// Used so the onboarding screen can treat Esc as "go back" from the menu,
+    /// letting users leave the login flow they opened accidentally.
+    pub(crate) fn is_showing_pick_mode(&self) -> bool {
+        self.sign_in_state
+            .read()
+            .is_ok_and(|guard| matches!(&*guard, SignInState::PickMode))
+    }
+
     /// Returns whether the API-key entry field currently contains any text.
     pub(crate) fn api_key_entry_has_text(&self) -> bool {
         self.sign_in_state.read().is_ok_and(|guard| {
@@ -317,9 +330,6 @@ impl AuthModeWidget {
 
     fn displayed_sign_in_options(&self) -> Vec<SignInOption> {
         let mut options = vec![SignInOption::ChatGpt];
-        if self.is_chatgpt_login_allowed() {
-            options.push(SignInOption::DeviceCode);
-        }
         if self.is_api_login_allowed() {
             options.push(SignInOption::ApiKey);
         }
@@ -330,7 +340,6 @@ impl AuthModeWidget {
         let mut options = Vec::new();
         if self.is_chatgpt_login_allowed() {
             options.push(SignInOption::ChatGpt);
-            options.push(SignInOption::DeviceCode);
         }
         if self.is_api_login_allowed() {
             options.push(SignInOption::ApiKey);
@@ -390,17 +399,7 @@ impl AuthModeWidget {
     }
 
     fn render_pick_mode(&self, area: Rect, buf: &mut Buffer) {
-        let mut lines: Vec<Line> = vec![
-            Line::from(vec![
-                "  ".into(),
-                "Sign in with ChatGPT to use Codex as part of your paid plan".into(),
-            ]),
-            Line::from(vec![
-                "  ".into(),
-                "or connect an API key for usage-based billing".into(),
-            ]),
-            "".into(),
-        ];
+        let mut lines: Vec<Line> = vec![Line::from(vec!["  ".into(), "Sign in".bold()]), "".into()];
 
         let create_mode_item = |idx: usize,
                                 selected_mode: SignInOption,
@@ -460,8 +459,8 @@ impl AuthModeWidget {
                     lines.extend(create_mode_item(
                         idx,
                         option,
-                        "Use your own API key and base URL",
-                        "Works with OpenAI-compatible providers",
+                        "Use your own API key",
+                        "Add other providers later with /model",
                     ));
                 }
             }
@@ -517,13 +516,6 @@ impl AuthModeWidget {
                 state.auth_url.as_str().cyan().underlined(),
             ]));
             lines.push("".into());
-            lines.push(Line::from(vec![
-                "  On a remote or headless machine? Press ".into(),
-                self.cancel_binding().into(),
-                " and choose ".into(),
-                "Sign in with Device Code".cyan(),
-                ".".into(),
-            ]));
             lines.push("".into());
             Some(state.auth_url.clone())
         } else {
@@ -1037,9 +1029,6 @@ mod tests {
     use codex_cloud_config::cloud_config_bundle_loader_for_storage;
     use codex_config::types::AuthCredentialsStoreMode;
     use codex_login::AuthKeyringBackendKind;
-    use crossterm::event::KeyCode;
-    use crossterm::event::KeyEvent;
-    use crossterm::event::KeyModifiers;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
     use ratatui::Terminal;
@@ -1047,12 +1036,11 @@ mod tests {
     use tempfile::TempDir;
 
     async fn widget_forced_chatgpt() -> (AuthModeWidget, TempDir) {
-        widget_for_login(Some(ForcedLoginMethod::Chatgpt), None).await
+        widget_for_login(Some(ForcedLoginMethod::Chatgpt)).await
     }
 
     async fn widget_for_login(
         forced_login_method: Option<ForcedLoginMethod>,
-        custom_openai_base_url: Option<String>,
     ) -> (AuthModeWidget, TempDir) {
         let codex_home = TempDir::new().unwrap();
         let codex_home_path = codex_home.path().to_path_buf();
@@ -1100,7 +1088,6 @@ mod tests {
             highlighted_mode: SignInOption::ChatGpt,
             error: Arc::new(RwLock::new(None)),
             sign_in_state: Arc::new(RwLock::new(SignInState::PickMode)),
-            custom_openai_base_url,
             login_status: LoginStatus::NotAuthenticated,
             app_server_request_handle: AppServerRequestHandle::InProcess(client.request_handle()),
             forced_login_method,
@@ -1144,22 +1131,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn api_key_flow_starts_with_base_url_entry() {
-        let (mut widget, _tmp) = widget_for_login(None, None).await;
+    async fn api_key_flow_starts_with_api_key_entry() {
+        let (mut widget, _tmp) = widget_for_login(None).await;
 
         widget.start_api_key_entry();
 
         assert!(matches!(
             &*widget.sign_in_state.read().unwrap(),
-            SignInState::ApiBaseUrlEntry(_)
+            SignInState::ApiKeyEntry(_)
         ));
-        assert!(!widget.api_key_entry_has_text());
     }
 
     #[test]
-    fn pick_mode_snapshot_includes_base_url_copy() {
+    fn pick_mode_snapshot() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (widget, _tmp) = runtime.block_on(widget_for_login(None, None));
+        let (widget, _tmp) = runtime.block_on(widget_for_login(None));
 
         let mut terminal =
             Terminal::new(VT100Backend::new(/*width*/ 80, /*height*/ 14)).expect("terminal");
@@ -1171,12 +1157,9 @@ mod tests {
     }
 
     #[test]
-    fn api_key_configured_snapshot_includes_base_url() {
+    fn api_key_configured_snapshot() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (widget, _tmp) = runtime.block_on(widget_for_login(
-            None,
-            Some("https://example.com/v1".to_string()),
-        ));
+        let (widget, _tmp) = runtime.block_on(widget_for_login(None));
         *widget.sign_in_state.write().unwrap() = SignInState::ApiKeyConfigured;
 
         let mut terminal =
@@ -1186,20 +1169,6 @@ mod tests {
             .expect("render");
 
         assert_snapshot!(terminal.backend());
-    }
-
-    #[tokio::test]
-    async fn base_url_entry_confirm_advances_to_api_key_entry() {
-        let (mut widget, _tmp) = widget_for_login(None, None).await;
-
-        widget.start_api_key_entry();
-        let key_event = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
-        assert!(widget.handle_api_key_entry_key_event(&key_event));
-
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::ApiKeyEntry(_)
-        ));
     }
 
     #[tokio::test]

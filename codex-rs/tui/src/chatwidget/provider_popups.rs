@@ -126,16 +126,38 @@ impl ChatWidget {
             });
         }
 
-        // Base URL editing is only offered for user-defined providers so the
+        // These edit actions are only offered for user-defined providers so the
         // built-in defaults stay intact.
         if !built_in {
+            // Let the user set/replace the API key from the UI so they never
+            // have to export an environment variable in a shell.
+            let provider_for_action = provider.clone();
+            let id_for_action = id.clone();
+            let key_status = if provider.experimental_bearer_token.is_some() {
+                "API key set (stored in config)".to_string()
+            } else if let Some(env_key) = provider.env_key.as_deref() {
+                format!("Not set; currently uses ${env_key}")
+            } else {
+                "Not set".to_string()
+            };
+            items.push(SelectionItem {
+                name: "Set API key".to_string(),
+                description: Some(key_status),
+                actions: vec![Box::new(move |tx| {
+                    tx.send(AppEvent::SetProviderApiKey {
+                        id: id_for_action.clone(),
+                        provider: Box::new(provider_for_action.clone()),
+                    });
+                })],
+                dismiss_on_select: true,
+                ..Default::default()
+            });
+
             let id_for_action = id.clone();
             let current_base_url = provider.base_url.clone();
             items.push(SelectionItem {
                 name: "Edit base URL".to_string(),
-                description: current_base_url
-                    .clone()
-                    .or_else(|| Some("(not set)".to_string())),
+                description: current_base_url.or_else(|| Some("(not set)".to_string())),
                 actions: vec![Box::new(move |tx| {
                     tx.send(AppEvent::EditProviderBaseUrl {
                         id: id_for_action.clone(),
@@ -188,10 +210,7 @@ impl ChatWidget {
             let provider = preset.provider.clone();
             let already_configured = self.config.model_providers.contains_key(preset.id);
             let suggested = preset.suggested_models.join(", ");
-            let mut description = match preset.provider.env_key.as_deref() {
-                Some(env_key) => format!("Set {env_key}; models: {suggested}"),
-                None => format!("models: {suggested}"),
-            };
+            let mut description = format!("models: {suggested}");
             if already_configured {
                 description.push_str(" (already configured)");
             }
@@ -199,10 +218,9 @@ impl ChatWidget {
                 name: preset.label.to_string(),
                 description: Some(description),
                 actions: vec![Box::new(move |tx| {
-                    tx.send(AppEvent::PersistProviderSelection {
+                    tx.send(AppEvent::ConfigureProviderConnection {
                         id: id.clone(),
                         provider: Box::new(provider.clone()),
-                        set_active: true,
                     });
                 })],
                 dismiss_on_select: true,
@@ -224,7 +242,7 @@ impl ChatWidget {
         let mut header = ColumnRenderable::new();
         header.push(Line::from("Add a Model Provider".bold()));
         header.push(Line::from(
-            "Pick a provider; set its API key env var before use.".dim(),
+            "Pick a provider, then enter its base URL and API key.".dim(),
         ));
         self.bottom_pane.show_selection_view(SelectionViewParams {
             footer_hint: Some(standard_popup_hint_line()),
@@ -268,11 +286,12 @@ impl ChatWidget {
         self.bottom_pane.show_view(Box::new(view));
     }
 
-    /// Prompt for the details of a fully custom OpenAI-compatible provider.
+    /// Prompt for the id of a fully custom OpenAI-compatible provider.
     ///
-    /// The flow is two prompts: provider id, then base URL. The provider name
-    /// mirrors the id and the wire protocol defaults to the OpenAI-compatible
-    /// Chat API, which is what virtually every third-party gateway speaks.
+    /// After the id is chosen, the shared connection flow prompts for the base
+    /// URL and API key. The provider name mirrors the id and the wire protocol
+    /// defaults to the OpenAI-compatible Chat API, which is what virtually
+    /// every third-party gateway speaks.
     pub(crate) fn add_custom_provider_prompt(&mut self) {
         let tx = self.app_event_tx.clone();
         let existing_ids: Vec<String> = self.config.model_providers.keys().cloned().collect();
@@ -289,20 +308,34 @@ impl ChatWidget {
                     )));
                     return;
                 }
-                tx.send(AppEvent::AddCustomProviderBaseUrl { id });
+                let provider = custom_openai_compatible_provider(
+                    &id,
+                    /*base_url*/ "",
+                    /*env_key*/ None,
+                    WireApi::Chat,
+                );
+                tx.send(AppEvent::ConfigureProviderConnection {
+                    id,
+                    provider: Box::new(provider),
+                });
             }),
         );
         self.bottom_pane.show_view(Box::new(view));
     }
 
-    /// Second step of the custom provider flow: capture its base URL and persist.
-    pub(crate) fn add_custom_provider_base_url_prompt(&mut self, id: String) {
+    /// First shared step for adding/configuring a provider: confirm or edit the
+    /// base URL, pre-filled with the preset (or custom) value.
+    pub(crate) fn configure_provider_connection_prompt(
+        &mut self,
+        id: String,
+        provider: ModelProviderInfo,
+    ) {
         let tx = self.app_event_tx.clone();
-        let id_for_cb = id.clone();
+        let initial = provider.base_url.clone().unwrap_or_default();
         let view = CustomPromptView::new(
             format!("Base URL for {id}"),
             "e.g. https://api.example.com/v1".to_string(),
-            /*initial_text*/ String::new(),
+            initial,
             /*context_label*/ None,
             Box::new(move |base_url: String| {
                 let trimmed = base_url.trim();
@@ -312,21 +345,67 @@ impl ChatWidget {
                     )));
                     return;
                 }
-                let provider = custom_openai_compatible_provider(
-                    &id_for_cb,
-                    trimmed,
-                    /*env_key*/ None,
-                    WireApi::Chat,
-                );
+                let mut updated = provider.clone();
+                updated.base_url = Some(trimmed.to_string());
+                tx.send(AppEvent::SetProviderApiKey {
+                    id: id.clone(),
+                    provider: Box::new(updated),
+                });
+            }),
+        );
+        self.bottom_pane.show_view(Box::new(view));
+    }
+
+    /// Second shared step: capture the API key and persist the provider.
+    ///
+    /// The key is stored inline on the provider (as a bearer token) so it works
+    /// without setting an environment variable. Submitting a blank key keeps
+    /// environment-variable auth via the preset's `env_key`, if any.
+    ///
+    /// Security note: an inline key is written to `config.toml` in plaintext.
+    /// For a preset, leaving this blank and exporting the shown env var keeps
+    /// the secret out of the config file.
+    pub(crate) fn set_provider_api_key_prompt(&mut self, id: String, provider: ModelProviderInfo) {
+        let tx = self.app_event_tx.clone();
+        let placeholder = match provider.env_key.as_deref() {
+            Some(env_key) => {
+                format!("Paste API key, or leave blank to use ${env_key}")
+            }
+            None => "Paste API key and press Enter".to_string(),
+        };
+        let view = CustomPromptView::new(
+            format!("API key for {id}"),
+            placeholder,
+            /*initial_text*/ String::new(),
+            /*context_label*/ None,
+            Box::new(move |api_key: String| {
+                let mut updated = provider.clone();
+                apply_inline_api_key(&mut updated, &api_key);
                 tx.send(AppEvent::PersistProviderSelection {
-                    id: id_for_cb.clone(),
-                    provider: Box::new(provider),
+                    id: id.clone(),
+                    provider: Box::new(updated),
                     set_active: true,
                 });
             }),
         );
         self.bottom_pane.show_view(Box::new(view));
     }
+}
+
+/// Apply a user-entered API key to a provider definition.
+///
+/// A non-empty key is stored inline as a bearer token, which takes precedence
+/// over `env_key`; the env-var fields are cleared so the persisted config does
+/// not carry a conflicting auth source. A blank key leaves the provider's
+/// environment-variable auth untouched.
+fn apply_inline_api_key(provider: &mut ModelProviderInfo, api_key: &str) {
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    provider.experimental_bearer_token = Some(trimmed.to_string());
+    provider.env_key = None;
+    provider.env_key_instructions = None;
 }
 
 fn provider_label(id: &str, provider: &ModelProviderInfo) -> String {

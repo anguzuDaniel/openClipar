@@ -4464,6 +4464,7 @@ async fn render_clear_ui_header_after_long_transcript_for_snapshot() -> String {
             /*tooltip_override*/ None,
             /*auth_plan*/ None,
             /*show_fast_status*/ false,
+            /*model_provider_configured*/ true,
         )) as Arc<dyn HistoryCell>
     };
 
@@ -5673,6 +5674,7 @@ async fn backtrack_selection_preserves_selected_prompt_and_requests_branch() {
             /*tooltip_override*/ None,
             /*auth_plan*/ None,
             /*show_fast_status*/ false,
+            /*model_provider_configured*/ true,
         )) as Arc<dyn HistoryCell>
     };
 

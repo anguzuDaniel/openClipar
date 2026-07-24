@@ -7,8 +7,8 @@
 //!
 //! In particular, onboarding quit handling has a text-entry guard for the API
 //! provider setup flow: the printable `q` quit key is treated as text input
-//! while the user is editing a non-empty base URL or API-key field, while
-//! control/alt chords remain available as explicit exit shortcuts.
+//! while the user is editing a non-empty API-key field, while control/alt
+//! chords remain available as explicit exit shortcuts.
 
 use codex_app_server_client::AppServerEvent;
 use codex_app_server_client::AppServerRequestHandle;
@@ -113,11 +113,16 @@ impl OnboardingScreen {
         let cwd = config.cwd.to_path_buf();
         let forced_login_method = config.forced_login_method;
         let mut steps: Vec<Step> = Vec::new();
-        steps.push(Step::Welcome(WelcomeWidget::new(
-            !matches!(login_status, LoginStatus::NotAuthenticated),
-            tui.frame_requester(),
-            config.animations,
-        )));
+        // The welcome logo is only shown for the startup/trust flow. The login
+        // menu (reached via `/auth`) intentionally omits it so the sign-in
+        // options are the sole focus of the screen.
+        if !show_login_screen {
+            steps.push(Step::Welcome(WelcomeWidget::new(
+                !matches!(login_status, LoginStatus::NotAuthenticated),
+                tui.frame_requester(),
+                config.animations,
+            )));
+        }
         if show_login_screen {
             let highlighted_mode = match forced_login_method {
                 Some(ForcedLoginMethod::Api) => SignInOption::ApiKey,
@@ -256,6 +261,17 @@ impl OnboardingScreen {
         }
     }
 
+    /// True when the auth step is showing its top-level sign-in menu.
+    ///
+    /// Esc from here is treated as "go back" so a user who opened `/auth`
+    /// accidentally can leave without picking a sign-in method.
+    fn auth_pick_mode_active(&self) -> bool {
+        self.steps.iter().any(|step| {
+            matches!(step, Step::Auth(widget) if widget.is_showing_pick_mode())
+                && matches!(step.get_step_state(), StepState::InProgress)
+        })
+    }
+
     fn api_key_entry_context(&self) -> ApiKeyEntryContext {
         self.steps
             .iter()
@@ -286,9 +302,17 @@ impl KeyboardHandler for OnboardingScreen {
             return;
         }
         let api_key_entry_context = self.api_key_entry_context();
-        let should_quit = key_event.kind == KeyEventKind::Press
-            && keys::QUIT.is_pressed(key_event)
-            && !suppress_quit_while_typing_api_key(key_event, api_key_entry_context);
+        // Esc backs out of the top-level sign-in menu. This only exits when the
+        // auth step is the active step and showing its pick-mode menu, so Esc
+        // still cancels in-progress sub-flows (browser/device/API-key entry)
+        // without leaving the whole screen.
+        let should_go_back = key_event.kind == KeyEventKind::Press
+            && keys::CANCEL.is_pressed(key_event)
+            && self.auth_pick_mode_active();
+        let should_quit = should_go_back
+            || (key_event.kind == KeyEventKind::Press
+                && keys::QUIT.is_pressed(key_event)
+                && !suppress_quit_while_typing_api_key(key_event, api_key_entry_context));
         if should_quit {
             if self.is_auth_in_progress() {
                 self.cancel_auth_if_active();

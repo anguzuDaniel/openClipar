@@ -58,6 +58,10 @@ pub enum SlashCommand {
     Mcp,
     Apps,
     Plugins,
+    #[strum(to_string = "auth", serialize = "login")]
+    Auth,
+    #[strum(to_string = "providers", serialize = "provider")]
+    Providers,
     Logout,
     Quit,
     Exit,
@@ -137,6 +141,8 @@ impl SlashCommand {
             SlashCommand::Mcp => "list configured MCP tools; use /mcp verbose for details",
             SlashCommand::Apps => "manage apps",
             SlashCommand::Plugins => "browse plugins",
+            SlashCommand::Auth => "sign in or switch AI provider",
+            SlashCommand::Providers => "switch, add, or remove model providers",
             SlashCommand::Logout => "log out of Codex",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
@@ -203,12 +209,14 @@ impl SlashCommand {
             | SlashCommand::Review
             | SlashCommand::Plan
             | SlashCommand::Clear
+            | SlashCommand::Auth
             | SlashCommand::Logout
             | SlashCommand::MemoryDrop
             | SlashCommand::MemoryUpdate => false,
             SlashCommand::Diff
             | SlashCommand::Resume
             | SlashCommand::Model
+            | SlashCommand::Providers
             | SlashCommand::Personality
             | SlashCommand::Permissions
             | SlashCommand::Copy

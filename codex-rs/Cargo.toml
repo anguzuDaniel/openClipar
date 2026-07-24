@@ -526,6 +526,18 @@ opt-level = 0
 debug = "none"
 strip = "symbols"
 
+# Fast local build that behaves like release for correctness invariants:
+# `debug-assertions = false` stops `error_or_panic` from panicking on loose
+# third-party provider streams, while `opt-level = 0` and minimal debuginfo
+# keep compile/link times close to a debug build.
+[profile.fast]
+inherits = "dev"
+opt-level = 0
+debug = "none"
+debug-assertions = false
+overflow-checks = false
+strip = "symbols"
+
 [profile.release]
 lto = "thin"
 debug = "line-tables-only"
