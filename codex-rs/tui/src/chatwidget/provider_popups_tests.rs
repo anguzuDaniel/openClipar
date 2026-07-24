@@ -1,8 +1,23 @@
 use super::apply_inline_api_key;
 use super::is_built_in_provider;
 use super::validate_custom_provider_id;
+use codex_model_provider_info::ModelProviderInfo;
+use codex_model_provider_info::WireApi;
+use codex_model_provider_info::third_party::custom_openai_compatible_provider;
 use codex_model_provider_info::third_party::third_party_provider_preset;
 use pretty_assertions::assert_eq;
+use std::collections::HashMap;
+
+fn providers_with(ids: &[&str]) -> HashMap<String, ModelProviderInfo> {
+    ids.iter()
+        .map(|id| {
+            (
+                (*id).to_string(),
+                custom_openai_compatible_provider(id, "", None, WireApi::Chat),
+            )
+        })
+        .collect()
+}
 
 #[test]
 fn built_in_ids_are_recognized() {
@@ -20,14 +35,14 @@ fn non_built_in_ids_are_editable() {
 
 #[test]
 fn validate_custom_provider_id_accepts_fresh_id() {
-    let existing = vec!["anthropic".to_string()];
+    let existing = providers_with(&["anthropic"]);
     assert_eq!(validate_custom_provider_id("my-gateway", &existing), Ok(()));
 }
 
 #[test]
 fn validate_custom_provider_id_rejects_empty() {
     assert_eq!(
-        validate_custom_provider_id("", &[]),
+        validate_custom_provider_id("", &HashMap::new()),
         Err("Provider id cannot be empty.".to_string())
     );
 }
@@ -35,14 +50,14 @@ fn validate_custom_provider_id_rejects_empty() {
 #[test]
 fn validate_custom_provider_id_rejects_whitespace() {
     assert_eq!(
-        validate_custom_provider_id("my gateway", &[]),
+        validate_custom_provider_id("my gateway", &HashMap::new()),
         Err("Provider id cannot contain spaces.".to_string())
     );
 }
 
 #[test]
 fn validate_custom_provider_id_rejects_built_in() {
-    let err = validate_custom_provider_id("openai", &[]).unwrap_err();
+    let err = validate_custom_provider_id("openai", &HashMap::new()).unwrap_err();
     assert!(err.contains("built-in"), "unexpected message: {err}");
     assert!(
         err.contains("openai-custom"),
@@ -51,12 +66,11 @@ fn validate_custom_provider_id_rejects_built_in() {
 }
 
 #[test]
-fn validate_custom_provider_id_rejects_duplicate() {
-    let existing = vec!["anthropic".to_string()];
-    assert_eq!(
-        validate_custom_provider_id("anthropic", &existing),
-        Err("Provider `anthropic` already exists.".to_string())
-    );
+fn validate_custom_provider_id_allows_existing_custom_id_for_reconfigure() {
+    // Re-entering an already-configured custom id is allowed so the user can
+    // edit its base URL / key in place instead of being blocked.
+    let existing = providers_with(&["k40"]);
+    assert_eq!(validate_custom_provider_id("k40", &existing), Ok(()));
 }
 
 #[test]

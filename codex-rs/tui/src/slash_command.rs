@@ -257,6 +257,10 @@ impl SlashCommand {
             SlashCommand::Copy => !cfg!(target_os = "android"),
             SlashCommand::App => cfg!(any(target_os = "macos", target_os = "windows")),
             SlashCommand::Rollout | SlashCommand::TestApproval => cfg!(debug_assertions),
+            // Provider/auth setup is consolidated under `/model` to avoid
+            // confusion. `/auth` and `/providers` still work if typed, but are
+            // hidden from the popup so `/model` is the single entry point.
+            SlashCommand::Auth | SlashCommand::Providers => false,
             _ => true,
         }
     }

@@ -355,14 +355,15 @@ impl HistoryCell for SessionHeaderHistoryCell {
             Line::from(row)
         };
 
-        // Center a string within the header's clamped inner width, keeping the
-        // same two-space indent the other rows use so it lines up with the
-        // transcript rather than the full (possibly huge) render width.
+        // Center a string across the full render width so the banner sits in
+        // the middle of the terminal. The width is capped so tests that render
+        // at `u16::MAX` don't produce absurd padding.
+        let center_width = (width as usize).min(120);
         let center_line = |content: &str, style: Style| -> Line<'static> {
             let used = UnicodeWidthStr::width(content);
-            let pad = inner_width.saturating_sub(used) / 2;
+            let pad = center_width.saturating_sub(used) / 2;
             Line::from(vec![
-                Span::from(format!("  {}", " ".repeat(pad))),
+                Span::from(" ".repeat(pad)),
                 Span::styled(content.to_string(), style),
             ])
         };

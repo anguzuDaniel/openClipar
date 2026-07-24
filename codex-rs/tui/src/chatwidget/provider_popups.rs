@@ -294,7 +294,9 @@ impl ChatWidget {
     /// every third-party gateway speaks.
     pub(crate) fn add_custom_provider_prompt(&mut self) {
         let tx = self.app_event_tx.clone();
-        let existing_ids: Vec<String> = self.config.model_providers.keys().cloned().collect();
+        // Capture the full provider map so an id that already exists can be
+        // re-configured (edit its base URL / key) instead of being rejected.
+        let existing: HashMap<String, ModelProviderInfo> = self.config.model_providers.clone();
         let view = CustomPromptView::new(
             "New provider id".to_string(),
             "e.g. my-gateway (lowercase, no spaces)".to_string(),
@@ -302,18 +304,23 @@ impl ChatWidget {
             /*context_label*/ None,
             Box::new(move |raw_id: String| {
                 let id = raw_id.trim().to_string();
-                if let Err(message) = validate_custom_provider_id(&id, &existing_ids) {
+                if let Err(message) = validate_custom_provider_id(&id, &existing) {
                     tx.send(AppEvent::InsertHistoryCell(Box::new(
                         history_cell::new_error_event(message),
                     )));
                     return;
                 }
-                let provider = custom_openai_compatible_provider(
-                    &id,
-                    /*base_url*/ "",
-                    /*env_key*/ None,
-                    WireApi::Chat,
-                );
+                // Re-use the existing definition when the id is already
+                // configured so we edit it in place (pre-filling its base URL)
+                // rather than starting from a blank provider.
+                let provider = existing.get(&id).cloned().unwrap_or_else(|| {
+                    custom_openai_compatible_provider(
+                        &id,
+                        /*base_url*/ "",
+                        /*env_key*/ None,
+                        WireApi::Chat,
+                    )
+                });
                 tx.send(AppEvent::ConfigureProviderConnection {
                     id,
                     provider: Box::new(provider),
@@ -427,9 +434,15 @@ fn provider_description(provider: &ModelProviderInfo, built_in: bool) -> String 
 
 /// Validate a user-entered custom provider id.
 ///
-/// Rejects empty ids, built-in/reserved ids, and ids that collide with an
-/// already-configured provider so we never silently clobber an existing entry.
-pub(super) fn validate_custom_provider_id(id: &str, existing_ids: &[String]) -> Result<(), String> {
+/// Rejects empty ids, ids with whitespace, and built-in/reserved ids. An id
+/// that matches an already-configured *user-defined* provider is allowed: the
+/// caller re-configures that provider in place rather than clobbering it
+/// silently or forcing the user to pick a new id just to fix a URL or key.
+pub(super) fn validate_custom_provider_id(
+    id: &str,
+    existing: &HashMap<String, ModelProviderInfo>,
+) -> Result<(), String> {
+    let _ = existing;
     if id.is_empty() {
         return Err("Provider id cannot be empty.".to_string());
     }
@@ -440,9 +453,6 @@ pub(super) fn validate_custom_provider_id(id: &str, existing_ids: &[String]) -> 
         return Err(format!(
             "`{id}` is a built-in provider id. Choose a different id (for example, `{id}-custom`)."
         ));
-    }
-    if existing_ids.iter().any(|existing| existing == id) {
-        return Err(format!("Provider `{id}` already exists."));
     }
     Ok(())
 }

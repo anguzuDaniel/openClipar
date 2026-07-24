@@ -65,23 +65,57 @@ impl ChatWidget {
         self.status_account_display.is_some()
     }
 
-    /// Shown for `/model` when no provider has been configured yet. Rather than
-    /// listing models the user can't reach, it routes them to `/auth`.
+    /// Shown for `/model` when the active provider has no usable model yet
+    /// (default OpenAI provider, not signed in). Rather than listing models the
+    /// user can't reach, it routes them into provider management so they can add
+    /// or switch to a usable provider -- all from `/model`.
     fn open_unconfigured_model_popup(&mut self) {
-        let items = vec![SelectionItem {
+        let mut items = vec![SelectionItem {
             name: "Add a model provider…".to_string(),
-            description: Some("Sign in or add a provider with /auth".to_string()),
+            description: Some(
+                "Add Claude, Gemini, Qwen, or another OpenAI-compatible API".to_string(),
+            ),
             actions: vec![Box::new(|tx| {
-                tx.send(AppEvent::ShowAuth);
+                tx.send(AppEvent::OpenProviderPresetPicker);
             })],
             dismiss_on_select: true,
             ..Default::default()
         }];
 
+        // If the user already added providers, let them switch straight from
+        // here instead of getting stuck on a single dead-end item.
+        let has_configured_providers = self
+            .config
+            .model_providers
+            .keys()
+            .any(|id| id != codex_model_provider_info::OPENAI_PROVIDER_ID);
+        if has_configured_providers {
+            items.push(SelectionItem {
+                name: "Switch provider…".to_string(),
+                description: Some("Choose from providers you've already added".to_string()),
+                actions: vec![Box::new(|tx| {
+                    tx.send(AppEvent::OpenProviderManager);
+                })],
+                dismiss_on_select: true,
+                ..Default::default()
+            });
+        }
+
+        // Sign in to OpenAI (ChatGPT or API key) without leaving `/model`.
+        items.push(SelectionItem {
+            name: "Sign in to OpenAI…".to_string(),
+            description: Some("Use ChatGPT or an OpenAI API key".to_string()),
+            actions: vec![Box::new(|tx| {
+                tx.send(AppEvent::ShowAuth);
+            })],
+            dismiss_on_select: true,
+            ..Default::default()
+        });
+
         let mut header = ColumnRenderable::new();
         header.push(Line::from("Select Model".bold()));
         header.push(Line::from(
-            "No model added. Use /auth to add a model provider to continue.".dim(),
+            "No model added yet. Add or switch to a model provider to continue.".dim(),
         ));
 
         self.bottom_pane.show_selection_view(SelectionViewParams {
