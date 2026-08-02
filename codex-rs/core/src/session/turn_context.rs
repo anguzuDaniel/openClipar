@@ -808,7 +808,13 @@ impl Session {
     }
 
     pub(crate) async fn maybe_emit_model_warnings_for_turn(&self, tc: &TurnContext) {
-        if tc.model_info.used_fallback_model_metadata {
+        // The fallback-metadata warning only makes sense for the OpenAI
+        // provider, whose model catalog is authoritative: a missing slug there
+        // signals a genuinely unknown model. Third-party/custom providers serve
+        // models the OpenAI catalog never lists (e.g. Claude via a gateway), so
+        // falling back to generic metadata is expected -- emitting the warning
+        // every turn would just be noise.
+        if tc.model_info.used_fallback_model_metadata && tc.provider.info().is_openai() {
             self.send_event(
                 tc,
                 EventMsg::Warning(WarningEvent {

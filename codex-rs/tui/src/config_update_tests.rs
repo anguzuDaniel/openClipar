@@ -127,7 +127,9 @@ fn build_provider_remove_edits_clears_block_and_active_selector() {
         edits,
         vec![
             clear_config_value("model_providers.\"anthropic\""),
+            clear_config_value("provider_models.\"anthropic\""),
             clear_config_value("model_provider"),
+            clear_config_value("model"),
         ]
     );
 }
@@ -137,18 +139,28 @@ fn build_provider_remove_edits_keeps_selector_when_not_active() {
     let edits = build_provider_remove_edits("anthropic", /*was_active*/ false);
     assert_eq!(
         edits,
-        vec![clear_config_value("model_providers.\"anthropic\"")]
+        vec![
+            clear_config_value("model_providers.\"anthropic\""),
+            clear_config_value("provider_models.\"anthropic\""),
+        ]
     );
 }
 
 #[test]
-fn build_active_provider_edit_targets_selector() {
+fn build_provider_model_memory_edit_targets_provider_models_table() {
     assert_eq!(
-        build_active_provider_edit("gemini"),
-        ConfigEdit {
-            key_path: "model_provider".to_string(),
-            value: serde_json::json!("gemini"),
-            merge_strategy: MergeStrategy::Replace,
-        }
+        build_provider_model_memory_edit("anthropic", "claude-sonnet-4-5"),
+        replace_config_value(
+            "provider_models.\"anthropic\"",
+            serde_json::json!("claude-sonnet-4-5")
+        )
+    );
+}
+
+#[test]
+fn provider_model_key_path_quotes_id() {
+    assert_eq!(
+        provider_model_key_path("my-gateway"),
+        "provider_models.\"my-gateway\"".to_string()
     );
 }

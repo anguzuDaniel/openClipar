@@ -853,6 +853,15 @@ pub struct Config {
     /// Combined provider map (defaults plus user-defined providers).
     pub model_providers: HashMap<String, ModelProviderInfo>,
 
+    /// Per-provider model memory: provider id -> the model id last selected for
+    /// that provider. Lets switching back to a provider reuse its own model.
+    pub provider_models: HashMap<String, String>,
+
+    /// Per-provider model catalog: provider id -> the list of models it serves,
+    /// each with an optional model-specific API key. Lets `/model` present a
+    /// provider's models for selection.
+    pub provider_model_catalog: HashMap<String, Vec<codex_model_provider_info::ProviderModelEntry>>,
+
     /// Maximum number of bytes to include from an AGENTS.md project doc file.
     pub project_doc_max_bytes: usize,
 
@@ -3531,20 +3540,40 @@ impl Config {
             merge_configured_model_providers(built_in_model_providers(openai_base_url), cfg.model_providers)
                 .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidData, message))?;
 
-        let model_provider_id = model_provider
+        let requested_model_provider_id = model_provider
             .or(cfg.model_provider)
             .unwrap_or_else(|| "openai".to_string());
-        let model_provider = model_providers
-            .get(&model_provider_id)
-            .ok_or_else(|| {
-                let message = if model_provider_id == LEGACY_OLLAMA_CHAT_PROVIDER_ID {
-                    OLLAMA_CHAT_PROVIDER_REMOVED_ERROR.to_string()
-                } else {
-                    format!("Model provider `{model_provider_id}` not found")
-                };
-                std::io::Error::new(std::io::ErrorKind::NotFound, message)
-            })?
-            .clone();
+        // A selector that points at a provider which no longer exists (for
+        // example, after removing the active provider) must not take down the
+        // whole app at startup. The legacy Ollama chat provider is a hard
+        // error because its config shape changed; everything else falls back to
+        // the default `openai` provider with a startup warning so the user can
+        // recover from inside the app via `/model`.
+        let (model_provider_id, model_provider) =
+            match model_providers.get(&requested_model_provider_id) {
+                Some(provider) => (requested_model_provider_id, provider.clone()),
+                None if requested_model_provider_id == LEGACY_OLLAMA_CHAT_PROVIDER_ID => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        OLLAMA_CHAT_PROVIDER_REMOVED_ERROR.to_string(),
+                    ));
+                }
+                None => {
+                    let fallback_id = "openai".to_string();
+                    let fallback = model_providers.get(&fallback_id).ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            format!(
+                                "Model provider `{requested_model_provider_id}` not found"
+                            ),
+                        )
+                    })?;
+                    startup_warnings.push(format!(
+                        "Model provider `{requested_model_provider_id}` is not configured; falling back to `openai`. Use /model to pick an available provider."
+                    ));
+                    (fallback_id, fallback.clone())
+                }
+            };
 
         let shell_environment_policy = cfg.shell_environment_policy.into();
         let allow_login_shell = cfg.allow_login_shell.unwrap_or(true);
@@ -3951,6 +3980,8 @@ impl Config {
             mcp_oauth_callback_port: cfg.mcp_oauth_callback_port,
             mcp_oauth_callback_url: cfg.mcp_oauth_callback_url.clone(),
             model_providers,
+            provider_models: cfg.provider_models.unwrap_or_default(),
+            provider_model_catalog: cfg.provider_model_catalog.unwrap_or_default(),
             project_doc_max_bytes: cfg.project_doc_max_bytes.unwrap_or(AGENTS_MD_MAX_BYTES),
             project_doc_fallback_filenames: cfg
                 .project_doc_fallback_filenames

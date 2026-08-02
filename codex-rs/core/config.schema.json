@@ -4679,6 +4679,13 @@
             "chat"
           ],
           "type": "string"
+        },
+        {
+          "description": "The Anthropic Messages API exposed at `/v1/messages`. Used for Claude models directly (`api.anthropic.com`) and via gateways that expose the Anthropic-compatible surface.",
+          "enum": [
+            "anthropic"
+          ],
+          "type": "string"
         }
       ]
     },
@@ -5498,6 +5505,14 @@
       "additionalProperties": {
         "$ref": "#/definitions/ProjectConfig"
       },
+      "type": "object"
+    },
+    "provider_models": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": null,
+      "description": "Per-provider model memory: maps a provider id to the model id last selected for it. This lets switching back to an already-configured provider reuse its own model instead of re-prompting or carrying over another provider's model. Adding a provider only writes its own entry, so other providers' remembered models are never disturbed.",
       "type": "object"
     },
     "realtime": {

@@ -3,9 +3,10 @@
 //!
 //! These presets exist so users can add a provider such as Claude or Gemini
 //! to their `config.toml` without hand-writing a `[model_providers.<id>]`
-//! block. Every preset targets an OpenAI-compatible Chat Completions endpoint
-//! (`WireApi::Chat`) and reads its API key from an environment variable, so no
-//! provider secret is ever written to disk.
+//! block. Most presets target an OpenAI-compatible Chat Completions endpoint
+//! (`WireApi::Chat`); the Anthropic preset speaks the native Anthropic Messages
+//! API (`WireApi::Anthropic`). Every preset reads its API key from an
+//! environment variable, so no provider secret is ever written to disk.
 //!
 //! Presets intentionally do NOT define models. Codex model selection is driven
 //! by the models manager/catalog; a provider only supplies the transport
@@ -79,15 +80,53 @@ fn chat_provider(
     }
 }
 
+/// Anthropic Messages API (native) provider using `x-api-key` auth.
+///
+/// Unlike the OpenAI-compatible presets, this speaks [`WireApi::Anthropic`]
+/// (`POST /v1/messages`) and authenticates with the `x-api-key` header rather
+/// than a `Bearer` token, mapping the API key from the given environment
+/// variable via `env_http_headers`. The `anthropic-version` header is added by
+/// the endpoint itself.
+fn anthropic_native_provider(
+    name: &str,
+    base_url: &str,
+    env_key: &str,
+    env_key_instructions: &str,
+) -> ModelProviderInfo {
+    let mut env_http_headers = std::collections::HashMap::new();
+    env_http_headers.insert("x-api-key".to_string(), env_key.to_string());
+    ModelProviderInfo {
+        name: name.to_string(),
+        base_url: Some(base_url.to_string()),
+        // Auth flows through the `x-api-key` header, not a Bearer token, so
+        // `env_key` stays unset to avoid attaching `Authorization: Bearer`.
+        env_key: None,
+        env_key_instructions: Some(env_key_instructions.to_string()),
+        experimental_bearer_token: None,
+        auth: None,
+        aws: None,
+        wire_api: WireApi::Anthropic,
+        query_params: None,
+        http_headers: None,
+        env_http_headers: Some(env_http_headers),
+        request_max_retries: None,
+        stream_max_retries: None,
+        stream_idle_timeout_ms: None,
+        websocket_connect_timeout_ms: None,
+        requires_openai_auth: false,
+        supports_websockets: false,
+    }
+}
+
 /// Return every built-in third-party provider preset.
 pub fn third_party_provider_presets() -> Vec<ThirdPartyProviderPreset> {
     vec![
         ThirdPartyProviderPreset {
             id: ANTHROPIC_PROVIDER_ID,
             label: "Anthropic (Claude)",
-            provider: chat_provider(
+            provider: anthropic_native_provider(
                 "Anthropic",
-                "https://api.anthropic.com/v1",
+                "https://api.anthropic.com",
                 "ANTHROPIC_API_KEY",
                 "Create a key at https://console.anthropic.com/settings/keys and export it as ANTHROPIC_API_KEY.",
             ),

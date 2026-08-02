@@ -61,6 +61,10 @@ pub enum WireApi {
     Responses,
     /// The OpenAI-compatible Chat Completions API exposed at `/v1/chat/completions`.
     Chat,
+    /// The Anthropic Messages API exposed at `/v1/messages`. Used for Claude
+    /// models directly (`api.anthropic.com`) and via gateways that expose the
+    /// Anthropic-compatible surface.
+    Anthropic,
 }
 
 impl fmt::Display for WireApi {
@@ -68,6 +72,7 @@ impl fmt::Display for WireApi {
         let value = match self {
             Self::Responses => "responses",
             Self::Chat => "chat",
+            Self::Anthropic => "anthropic",
         };
         f.write_str(value)
     }
@@ -82,12 +87,35 @@ impl<'de> Deserialize<'de> for WireApi {
         match value.as_str() {
             "responses" => Ok(Self::Responses),
             "chat" => Ok(Self::Chat),
+            "anthropic" => Ok(Self::Anthropic),
             _ => Err(serde::de::Error::unknown_variant(
                 &value,
-                &["responses", "chat"],
+                &["responses", "chat", "anthropic"],
             )),
         }
     }
+}
+
+/// A single model a provider serves, with an optional model-specific API key.
+///
+/// Providers such as gateways expose many models, and some models require a
+/// different key than the provider's shared key. This lets a provider carry a
+/// catalog of models, each optionally overriding the provider's key. When
+/// `api_key` is `None`, the provider's own key (env var or
+/// `experimental_bearer_token`) is used.
+///
+/// Security note: an inline `api_key` is written to `config.toml` in plaintext,
+/// like `experimental_bearer_token`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct ProviderModelEntry {
+    /// The model id this provider serves (for example, `gpt-5` or
+    /// `claude-opus-4-1`).
+    pub model: String,
+    /// Optional model-specific API key. When set, it overrides the provider's
+    /// shared key for requests using this model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
 }
 
 /// Serializable representation of a provider definition.

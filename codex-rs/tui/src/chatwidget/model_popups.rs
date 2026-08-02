@@ -19,21 +19,24 @@ impl ChatWidget {
             return;
         }
 
-        // No usable provider yet: the default OpenAI provider is selected but
-        // the user hasn't signed in or added a provider. Don't show the OpenAI
-        // catalog they can't use; point them at /auth instead.
-        if !self.has_usable_model_provider() {
-            self.open_unconfigured_model_popup();
-            return;
-        }
+        // `/model` lists all available model providers so the user can switch
+        // between them or add a custom / third-party provider. Selecting a
+        // provider drills into that provider's models; the OpenAI model
+        // catalog is reachable from within the OpenAI provider entry.
+        self.open_provider_manager_popup();
+    }
 
-        // The OpenAI/Codex model catalog only applies when the active provider
-        // is OpenAI talking to the real OpenAI endpoint. For third-party
-        // providers -- or an OpenAI provider whose base URL is overridden to a
-        // custom gateway -- the catalog's models don't apply, so list the
-        // provider's own models (or a custom-entry prompt) instead.
-        if !self.config.model_provider.is_openai() || self.custom_openai_base_url().is_some() {
-            self.open_provider_models_popup();
+    /// Open the OpenAI model catalog (gpt-5.x presets + reasoning effort).
+    ///
+    /// Reached from the provider manager when the OpenAI provider is selected,
+    /// so the full catalog stays available even though `/model` now lands on
+    /// the provider list first.
+    pub(crate) fn open_model_catalog_popup(&mut self) {
+        if !self.is_session_configured() {
+            self.add_info_message(
+                "Model selection is disabled until startup completes.".to_string(),
+                /*hint*/ None,
+            );
             return;
         }
 
@@ -63,67 +66,6 @@ impl ChatWidget {
             return true;
         }
         self.status_account_display.is_some()
-    }
-
-    /// Shown for `/model` when the active provider has no usable model yet
-    /// (default OpenAI provider, not signed in). Rather than listing models the
-    /// user can't reach, it routes them into provider management so they can add
-    /// or switch to a usable provider -- all from `/model`.
-    fn open_unconfigured_model_popup(&mut self) {
-        let mut items = vec![SelectionItem {
-            name: "Add a model provider…".to_string(),
-            description: Some(
-                "Add Claude, Gemini, Qwen, or another OpenAI-compatible API".to_string(),
-            ),
-            actions: vec![Box::new(|tx| {
-                tx.send(AppEvent::OpenProviderPresetPicker);
-            })],
-            dismiss_on_select: true,
-            ..Default::default()
-        }];
-
-        // If the user already added providers, let them switch straight from
-        // here instead of getting stuck on a single dead-end item.
-        let has_configured_providers = self
-            .config
-            .model_providers
-            .keys()
-            .any(|id| id != codex_model_provider_info::OPENAI_PROVIDER_ID);
-        if has_configured_providers {
-            items.push(SelectionItem {
-                name: "Switch provider…".to_string(),
-                description: Some("Choose from providers you've already added".to_string()),
-                actions: vec![Box::new(|tx| {
-                    tx.send(AppEvent::OpenProviderManager);
-                })],
-                dismiss_on_select: true,
-                ..Default::default()
-            });
-        }
-
-        // Sign in to OpenAI (ChatGPT or API key) without leaving `/model`.
-        items.push(SelectionItem {
-            name: "Sign in to OpenAI…".to_string(),
-            description: Some("Use ChatGPT or an OpenAI API key".to_string()),
-            actions: vec![Box::new(|tx| {
-                tx.send(AppEvent::ShowAuth);
-            })],
-            dismiss_on_select: true,
-            ..Default::default()
-        });
-
-        let mut header = ColumnRenderable::new();
-        header.push(Line::from("Select Model".bold()));
-        header.push(Line::from(
-            "No model added yet. Add or switch to a model provider to continue.".dim(),
-        ));
-
-        self.bottom_pane.show_selection_view(SelectionViewParams {
-            footer_hint: Some(standard_popup_hint_line()),
-            items,
-            header: Box::new(header),
-            ..Default::default()
-        });
     }
 
     fn model_menu_header(&self, title: &str, subtitle: &str) -> Box<dyn Renderable> {

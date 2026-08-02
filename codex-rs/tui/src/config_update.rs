@@ -175,6 +175,48 @@ fn strip_nulls(value: &mut JsonValue) {
     }
 }
 
+/// Key path for a single provider's remembered model under the
+/// `provider_models` table. The id is quoted (and internal quotes/backslashes
+/// escaped) so ids that contain dots address a single key.
+pub(crate) fn provider_model_key_path(id: &str) -> String {
+    let escaped = id.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("provider_models.\"{escaped}\"")
+}
+
+/// Build an edit that remembers `model` as the model for provider `id` under
+/// the `provider_models` table. Writing only this provider's key leaves every
+/// other provider's remembered model untouched.
+pub(crate) fn build_provider_model_memory_edit(id: &str, model: &str) -> ConfigEdit {
+    replace_config_value(provider_model_key_path(id), serde_json::json!(model))
+}
+
+/// Key path for a single provider's model catalog under the
+/// `provider_model_catalog` table. The id is quoted (and internal
+/// quotes/backslashes escaped) so ids that contain dots address a single key.
+pub(crate) fn provider_model_catalog_key_path(id: &str) -> String {
+    let escaped = id.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("provider_model_catalog.\"{escaped}\"")
+}
+
+/// Build an edit that replaces the model catalog list for provider `id`.
+///
+/// The whole list is written at once (rather than appending) so the on-disk
+/// state always mirrors the in-memory catalog after an add/remove. Writing only
+/// this provider's key leaves every other provider's catalog untouched. Empty
+/// `null` fields are stripped so the TOML writer does not emit them.
+pub(crate) fn build_provider_model_catalog_edit(
+    id: &str,
+    entries: &[codex_model_provider_info::ProviderModelEntry],
+) -> ConfigEdit {
+    let mut value = serde_json::to_value(entries).unwrap_or(JsonValue::Null);
+    if let JsonValue::Array(items) = &mut value {
+        for item in items {
+            strip_nulls(item);
+        }
+    }
+    replace_config_value(provider_model_catalog_key_path(id), value)
+}
+
 /// Build edits that write (or replace) a provider block and, optionally, make
 /// it the active provider. Persisting the whole block lets built-in provider
 /// definitions and the model catalog stay untouched.
@@ -197,18 +239,27 @@ pub(crate) fn build_provider_upsert_edits(
 }
 
 /// Build edits that remove a provider block and, when it was the active
-/// provider, clear the dangling `model_provider` selector.
+/// provider, clear the dangling `model_provider` selector and the `model`
+/// selection.
+///
+/// The `model` key is not tied to a provider, so leaving it behind would carry
+/// the removed provider's model id onto whatever provider becomes active next
+/// (which then rejects it). Clearing it lets the fallback provider apply its
+/// own default model.
 pub(crate) fn build_provider_remove_edits(id: &str, was_active: bool) -> Vec<ConfigEdit> {
-    let mut edits = vec![clear_config_value(provider_key_path(id))];
+    let mut edits = vec![
+        clear_config_value(provider_key_path(id)),
+        // Forget this provider's remembered model so a later provider reusing
+        // the same id starts fresh.
+        clear_config_value(provider_model_key_path(id)),
+        // Drop this provider's saved model catalog too.
+        clear_config_value(provider_model_catalog_key_path(id)),
+    ];
     if was_active {
         edits.push(clear_config_value("model_provider"));
+        edits.push(clear_config_value("model"));
     }
     edits
-}
-
-/// Build the edit that sets the active provider selector.
-pub(crate) fn build_active_provider_edit(id: &str) -> ConfigEdit {
-    replace_config_value("model_provider", serde_json::json!(id))
 }
 
 pub(crate) async fn write_config_batch(

@@ -921,6 +921,38 @@ supports_websockets = true
     ));
 }
 
+#[tokio::test]
+async fn load_config_falls_back_when_active_provider_missing() {
+    // A selector pointing at a provider that no longer exists (e.g. after the
+    // active provider was removed) must not crash startup; it falls back to
+    // `openai` and records a startup warning so the user can recover in-app.
+    let cfg = toml::from_str::<ConfigToml>(
+        r#"
+model_provider = "removed-gateway"
+"#,
+    )
+    .expect("config should deserialize");
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        tempdir().expect("tempdir").abs(),
+    )
+    .await
+    .expect("load config should fall back instead of failing");
+
+    assert_eq!(config.model_provider_id, "openai");
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("removed-gateway")
+                && warning.contains("falling back to `openai`")),
+        "expected a fallback startup warning, got: {:?}",
+        config.startup_warnings
+    );
+}
+
 #[test]
 fn config_toml_deserializes_model_availability_nux() {
     let toml = r#"

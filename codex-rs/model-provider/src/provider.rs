@@ -266,7 +266,7 @@ impl ModelProvider for ConfiguredModelProvider {
     fn capabilities(&self) -> ProviderCapabilities {
         match self.info.wire_api {
             WireApi::Responses => ProviderCapabilities::default(),
-            WireApi::Chat => ProviderCapabilities {
+            WireApi::Chat | WireApi::Anthropic => ProviderCapabilities {
                 namespace_tools: false,
                 image_generation: false,
                 web_search: false,

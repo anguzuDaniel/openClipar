@@ -252,6 +252,46 @@ impl ChatWidget {
         self.config.tui_theme = theme;
     }
 
+    /// Update the widget's in-memory provider map after a provider has been
+    /// persisted to disk. When `set_active` is true, the provider also becomes
+    /// the active one so surfaces that read the active provider back reflect the
+    /// change immediately.
+    pub(crate) fn upsert_in_memory_provider(
+        &mut self,
+        id: &str,
+        provider: codex_model_provider_info::ModelProviderInfo,
+        set_active: bool,
+    ) {
+        self.config
+            .model_providers
+            .insert(id.to_string(), provider.clone());
+        if set_active {
+            self.config.model_provider_id = id.to_string();
+            self.config.model_provider = provider;
+        }
+    }
+
+    /// Remember `model` as the model for provider `id` in the widget's
+    /// in-memory config copy, so switching back to this provider within the
+    /// same session reuses it without a disk reload.
+    pub(crate) fn remember_provider_model(&mut self, id: &str, model: &str) {
+        self.config
+            .provider_models
+            .insert(id.to_string(), model.to_string());
+    }
+
+    /// Replace the in-memory model catalog for provider `id` so `/model`
+    /// reflects an add/remove immediately without a disk reload.
+    pub(crate) fn set_in_memory_provider_model_catalog(
+        &mut self,
+        id: &str,
+        entries: Vec<codex_model_provider_info::ProviderModelEntry>,
+    ) {
+        self.config
+            .provider_model_catalog
+            .insert(id.to_string(), entries);
+    }
+
     /// Set the model in the widget's config copy and stored collaboration mode.
     pub(crate) fn set_model(&mut self, model: &str) {
         self.current_collaboration_mode = self.current_collaboration_mode.with_updates(

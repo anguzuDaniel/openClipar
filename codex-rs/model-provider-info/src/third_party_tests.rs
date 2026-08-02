@@ -14,21 +14,26 @@ fn presets_have_unique_ids() {
 }
 
 #[test]
-fn every_preset_targets_openai_compatible_chat_transport() {
+fn every_preset_targets_a_supported_transport() {
     for preset in third_party_provider_presets() {
-        assert_eq!(
-            preset.provider.wire_api,
-            WireApi::Chat,
-            "preset {} should speak the OpenAI-compatible Chat API",
-            preset.id
+        // Presets speak either the OpenAI-compatible Chat API or the native
+        // Anthropic Messages API. The Responses API is reserved for OpenAI.
+        assert!(
+            matches!(preset.provider.wire_api, WireApi::Chat | WireApi::Anthropic),
+            "preset {} should speak Chat or Anthropic, got {:?}",
+            preset.id,
+            preset.provider.wire_api
         );
         assert!(
             preset.provider.base_url.is_some(),
             "preset {} must define a base_url",
             preset.id
         );
+        // Every preset must read its API key from an env var, either directly
+        // (`env_key` -> Bearer) or mapped to a header (`env_http_headers`, used
+        // by the Anthropic `x-api-key` scheme).
         assert!(
-            preset.provider.env_key.is_some(),
+            preset.provider.env_key.is_some() || preset.provider.env_http_headers.is_some(),
             "preset {} must read its API key from an env var",
             preset.id
         );
@@ -58,12 +63,22 @@ fn lookup_by_id_returns_matching_preset() {
         third_party_provider_preset(ANTHROPIC_PROVIDER_ID).expect("anthropic preset should exist");
     assert_eq!(preset.id, ANTHROPIC_PROVIDER_ID);
     assert_eq!(preset.provider.name, "Anthropic");
+    assert_eq!(preset.provider.wire_api, WireApi::Anthropic);
     assert_eq!(
         preset.provider.base_url.as_deref(),
-        Some("https://api.anthropic.com/v1")
+        Some("https://api.anthropic.com")
     );
+    // Anthropic auth maps the env var to the `x-api-key` header rather than a
+    // Bearer token, so `env_key` is unset and the mapping lives in
+    // `env_http_headers`.
+    assert_eq!(preset.provider.env_key, None);
     assert_eq!(
-        preset.provider.env_key.as_deref(),
+        preset
+            .provider
+            .env_http_headers
+            .as_ref()
+            .and_then(|headers| headers.get("x-api-key"))
+            .map(String::as_str),
         Some("ANTHROPIC_API_KEY")
     );
 }

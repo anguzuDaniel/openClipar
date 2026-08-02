@@ -158,6 +158,13 @@ pub(crate) fn new_session_info(
         session.approval_policy,
         &session.permission_profile,
     ));
+    // Surface the active backend in the header when it is not the default
+    // OpenAI provider, so a user who switched to a third-party/custom provider
+    // can see at a glance which one is serving the current model.
+    let header = match session_provider_label(config) {
+        Some(provider) => header.with_model_provider(provider),
+        None => header,
+    };
     let mut parts: Vec<Box<dyn HistoryCell>> = vec![Box::new(header)];
 
     // When no provider/model has been configured yet, guide the user to /auth
@@ -226,6 +233,23 @@ pub(crate) fn new_session_info(
     SessionInfoCell(CompositeHistoryCell { parts })
 }
 
+/// The label to show on the header's `provider:` line, or `None` when the
+/// active provider is the default OpenAI one (whose backend is implied and so
+/// would be redundant noise in the header).
+///
+/// Prefers the provider's human-readable `name`, falling back to its id.
+fn session_provider_label(config: &Config) -> Option<String> {
+    if config.model_provider.is_openai() {
+        return None;
+    }
+    let name = config.model_provider.name.trim();
+    if name.is_empty() {
+        Some(config.model_provider_id.clone())
+    } else {
+        Some(name.to_string())
+    }
+}
+
 pub(crate) fn is_yolo_mode(config: &Config) -> bool {
     has_yolo_permissions(
         AskForApproval::from(config.permissions.approval_policy.value()),
@@ -256,6 +280,7 @@ pub(crate) struct SessionHeaderHistoryCell {
     show_fast_status: bool,
     directory: PathBuf,
     yolo_mode: bool,
+    model_provider: Option<String>,
     model_provider_configured: bool,
 }
 
@@ -293,8 +318,16 @@ impl SessionHeaderHistoryCell {
             show_fast_status,
             directory,
             yolo_mode: false,
+            model_provider: None,
             model_provider_configured: true,
         }
+    }
+
+    /// Show which provider is serving the current model (for example
+    /// `Anthropic` or `OpenAI`) so the header makes the active backend obvious.
+    pub(crate) fn with_model_provider(mut self, provider: String) -> Self {
+        self.model_provider = Some(provider);
+        self
     }
 
     pub(crate) fn with_model_provider_configured(mut self, configured: bool) -> Self {
@@ -347,14 +380,6 @@ impl HistoryCell for SessionHeaderHistoryCell {
             return Vec::new();
         };
 
-        // Indent each row by two spaces so the borderless header stays aligned
-        // with the rest of the transcript.
-        let make_row = |spans: Vec<Span<'static>>| {
-            let mut row = vec![Span::from("  ")];
-            row.extend(spans);
-            Line::from(row)
-        };
-
         // Center a string across the full render width so the banner sits in
         // the middle of the terminal. The width is capped so tests that render
         // at `u16::MAX` don't produce absurd padding.
@@ -390,12 +415,15 @@ impl HistoryCell for SessionHeaderHistoryCell {
         const CHANGE_MODEL_HINT_COMMAND: &str = "/model";
         const CHANGE_MODEL_HINT_EXPLANATION: &str = " to change";
         const DIR_LABEL: &str = "directory:";
+        const PROVIDER_LABEL: &str = "provider:";
         const PERMISSIONS_LABEL: &str = "permissions:";
-        let label_width = if self.yolo_mode {
-            DIR_LABEL.len().max(PERMISSIONS_LABEL.len())
-        } else {
-            DIR_LABEL.len()
-        };
+        let mut label_width = DIR_LABEL.len();
+        if self.yolo_mode {
+            label_width = label_width.max(PERMISSIONS_LABEL.len());
+        }
+        if self.model_provider.is_some() {
+            label_width = label_width.max(PROVIDER_LABEL.len());
+        }
 
         let model_label = format!(
             "{model_label:<label_width$}",
@@ -428,6 +456,15 @@ impl HistoryCell for SessionHeaderHistoryCell {
             spans
         };
 
+        let provider_spans: Option<Vec<Span<'static>>> =
+            self.model_provider.as_ref().map(|provider| {
+                let provider_label = format!("{PROVIDER_LABEL:<label_width$}");
+                vec![
+                    Span::from(format!("{provider_label} ")).dim(),
+                    Span::from(provider.clone()),
+                ]
+            });
+
         let dir_label = format!("{DIR_LABEL:<label_width$}");
         let dir_prefix = format!("{dir_label} ");
         let dir_prefix_width = UnicodeWidthStr::width(dir_prefix.as_str());
@@ -435,18 +472,42 @@ impl HistoryCell for SessionHeaderHistoryCell {
         let dir = self.format_directory(Some(dir_max_width));
         let dir_spans = vec![Span::from(dir_prefix).dim(), Span::from(dir)];
 
-        let mut lines = title_lines;
-        lines.push(make_row(Vec::new()));
-        lines.push(make_row(model_spans));
-        lines.push(make_row(dir_spans));
+        let mut detail_rows = vec![model_spans];
+        if let Some(provider_spans) = provider_spans {
+            detail_rows.push(provider_spans);
+        }
+        detail_rows.push(dir_spans);
 
         if self.yolo_mode {
             let permissions_label = format!("{PERMISSIONS_LABEL:<label_width$}");
-            lines.push(make_row(vec![
+            detail_rows.push(vec![
                 Span::from(format!("{permissions_label} ")).dim(),
                 "YOLO mode".magenta().bold(),
-            ]));
+            ]);
         }
+
+        // Center the detail block under the banner as a unit: every row shares
+        // the indent computed from the widest row so the labels stay aligned
+        // with each other instead of each row centering independently.
+        let widest_row = detail_rows
+            .iter()
+            .map(|spans| {
+                spans
+                    .iter()
+                    .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+                    .sum::<usize>()
+            })
+            .max()
+            .unwrap_or(0);
+        let detail_indent = center_width.saturating_sub(widest_row) / 2;
+
+        let mut lines = title_lines;
+        lines.push(Line::from(""));
+        lines.extend(detail_rows.into_iter().map(|spans| {
+            let mut row = vec![Span::from(" ".repeat(detail_indent))];
+            row.extend(spans);
+            Line::from(row)
+        }));
 
         lines
     }
@@ -461,11 +522,14 @@ impl HistoryCell for SessionHeaderHistoryCell {
                     .map(|reasoning| format!(" {reasoning}"))
                     .unwrap_or_default()
             )),
-            Line::from(format!(
-                "directory: {}",
-                self.format_directory(/*max_width*/ None)
-            )),
         ];
+        if let Some(provider) = self.model_provider.as_ref() {
+            lines.push(Line::from(format!("provider: {provider}")));
+        }
+        lines.push(Line::from(format!(
+            "directory: {}",
+            self.format_directory(/*max_width*/ None)
+        )));
         if self.yolo_mode {
             lines.push(Line::from("permissions: YOLO mode"));
         }

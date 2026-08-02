@@ -1143,6 +1143,9 @@ impl App {
             AppEvent::OpenProviderManager => {
                 self.chat_widget.open_provider_manager_popup();
             }
+            AppEvent::OpenModelCatalog => {
+                self.chat_widget.open_model_catalog_popup();
+            }
             AppEvent::OpenProviderActions { id } => {
                 self.chat_widget.open_provider_actions_popup(id);
             }
@@ -1152,11 +1155,55 @@ impl App {
             AppEvent::EditProviderBaseUrl { id } => {
                 self.chat_widget.edit_provider_base_url_prompt(id);
             }
+            AppEvent::AddProviderModel { id } => {
+                self.chat_widget.add_provider_model_prompt(id);
+            }
+            AppEvent::OpenProviderModels { id } => {
+                self.chat_widget.open_provider_models_popup(id);
+            }
+            AppEvent::OpenProviderModelActions { id, model } => {
+                self.chat_widget
+                    .open_provider_model_actions_popup(id, model);
+            }
+            AppEvent::EditProviderModel { id, model } => {
+                self.chat_widget.edit_provider_model_prompt(id, model);
+            }
+            AppEvent::RemoveProviderModel { id, model } => {
+                self.chat_widget.remove_provider_model(id, model);
+            }
+            AppEvent::PersistProviderModelCatalogOnly {
+                id,
+                entries,
+                remembered_model,
+            } => {
+                self.persist_provider_model_catalog_only(app_server, id, entries, remembered_model)
+                    .await;
+            }
+            AppEvent::AddProviderModelKey { id, model } => {
+                self.chat_widget.add_provider_model_key_prompt(id, model);
+            }
+            AppEvent::PersistProviderModelCatalog {
+                id,
+                provider,
+                entries,
+                model,
+            } => {
+                let restart_session = self
+                    .persist_provider_model_catalog(app_server, id, *provider, entries, model)
+                    .await;
+                // Activating a model can change the provider's auth (a
+                // model-specific key), which is bound at thread start, so a
+                // fresh session is required for it to take effect.
+                if restart_session {
+                    self.start_fresh_session_with_summary_hint(
+                        tui, app_server, /*session_start_source*/ None,
+                        /*initial_user_message*/ None,
+                    )
+                    .await;
+                }
+            }
             AppEvent::AddCustomProvider => {
                 self.chat_widget.add_custom_provider_prompt();
-            }
-            AppEvent::EnterCustomProviderModel => {
-                self.chat_widget.enter_custom_provider_model_prompt();
             }
             AppEvent::ConfigureProviderConnection { id, provider } => {
                 self.chat_widget
@@ -1165,33 +1212,28 @@ impl App {
             AppEvent::SetProviderApiKey { id, provider } => {
                 self.chat_widget.set_provider_api_key_prompt(id, *provider);
             }
+            AppEvent::SetProviderModel { id, provider } => {
+                self.chat_widget.set_provider_model_prompt(id, *provider);
+            }
             AppEvent::PersistProviderSelection {
                 id,
                 provider,
                 set_active,
+                model,
             } => {
-                self.persist_provider_selection(app_server, id, *provider, set_active)
+                let restart_session = self
+                    .persist_provider_selection(app_server, id, *provider, set_active, model)
                     .await;
-            }
-            AppEvent::SetActiveProvider { id } => {
-                match crate::config_update::write_config_batch(
-                    app_server.request_handle(),
-                    vec![crate::config_update::build_active_provider_edit(&id)],
-                )
-                .await
-                {
-                    Ok(_) => {
-                        self.chat_widget.add_info_message(
-                            format!("Active model provider set to {id}"),
-                            Some("Restart or start a new chat for it to take effect.".to_string()),
-                        );
-                    }
-                    Err(err) => {
-                        let error = format_config_error(&err);
-                        tracing::error!(error = %error, "failed to set active provider");
-                        self.chat_widget
-                            .add_error_message(format!("Failed to set active provider: {error}"));
-                    }
+                // The active provider is fixed when a thread starts (the core
+                // session builds its transport/auth around it), so switching
+                // providers only takes effect on a fresh session. Start one the
+                // same way `/new` does so subsequent turns use the new provider.
+                if restart_session {
+                    self.start_fresh_session_with_summary_hint(
+                        tui, app_server, /*session_start_source*/ None,
+                        /*initial_user_message*/ None,
+                    )
+                    .await;
                 }
             }
             AppEvent::RemoveProvider { id } => {
@@ -1203,6 +1245,16 @@ impl App {
                 .await
                 {
                     Ok(_) => {
+                        // Removing the active provider clears the selector (and
+                        // model) on disk; refresh the in-memory config so the
+                        // running app falls back to a valid provider/model
+                        // instead of continuing to use the removed one.
+                        if was_active {
+                            self.refresh_in_memory_config_from_disk_best_effort(
+                                "remove active provider",
+                            )
+                            .await;
+                        }
                         self.chat_widget.add_info_message(
                             format!("Removed model provider {id}"),
                             /*hint*/ None,
@@ -1722,16 +1774,32 @@ impl App {
                 }
             }
             AppEvent::PersistModelSelection { model, effort } => {
-                match crate::config_update::write_config_batch(
-                    app_server.request_handle(),
-                    crate::config_update::build_model_selection_edits(
+                // When a non-OpenAI provider is active, also remember this
+                // model for it so switching away and back reuses it instead of
+                // re-prompting. Writing only this provider's memory key leaves
+                // every other provider's remembered model untouched.
+                let active_provider_id = self.chat_widget.config_ref().model_provider_id.clone();
+                let remember_for_provider = (active_provider_id
+                    != codex_model_provider_info::OPENAI_PROVIDER_ID)
+                    .then(|| active_provider_id.clone());
+                let mut edits = crate::config_update::build_model_selection_edits(
+                    model.as_str(),
+                    effort.as_ref(),
+                );
+                if let Some(provider_id) = remember_for_provider.as_ref() {
+                    edits.push(crate::config_update::build_provider_model_memory_edit(
+                        provider_id,
                         model.as_str(),
-                        effort.as_ref(),
-                    ),
-                )
-                .await
+                    ));
+                }
+                match crate::config_update::write_config_batch(app_server.request_handle(), edits)
+                    .await
                 {
                     Ok(_) => {
+                        if let Some(provider_id) = remember_for_provider.as_ref() {
+                            self.chat_widget
+                                .remember_provider_model(provider_id, model.as_str());
+                        }
                         let effort_label = effort
                             .as_ref()
                             .map(std::string::ToString::to_string)
@@ -2479,13 +2547,18 @@ impl App {
 
     /// Persist a provider block under `[model_providers.<id>]` (optionally
     /// making it active) via the app server, then report the result.
+    ///
+    /// Returns `true` when the provider was activated and the caller should
+    /// start a fresh session so the new provider takes effect (the active
+    /// provider is fixed for the life of a thread).
     async fn persist_provider_selection(
         &mut self,
         app_server: &mut AppServerSession,
         id: String,
         provider: codex_model_provider_info::ModelProviderInfo,
         set_active: bool,
-    ) {
+        model: Option<String>,
+    ) -> bool {
         let env_key_hint = provider.env_key.clone();
         match crate::config_update::write_config_batch(
             app_server.request_handle(),
@@ -2494,7 +2567,13 @@ impl App {
         .await
         {
             Ok(_) => {
-                let provider_name = provider.name.clone();
+                // The config was written to disk, but the chat widget keeps its
+                // own in-memory copy of the provider map. Update it here so
+                // surfaces that read it back (e.g. the "Set API key" status)
+                // reflect the save immediately instead of showing stale data.
+                self.chat_widget
+                    .upsert_in_memory_provider(&id, provider.clone(), set_active);
+
                 let message = if set_active {
                     format!("Added and activated model provider {id}")
                 } else {
@@ -2504,22 +2583,151 @@ impl App {
                     .map(|env_key| format!("Set {env_key} in your environment before use."));
                 self.chat_widget.add_info_message(message, hint);
 
-                // Activating a provider does not change the selected model, so
-                // the previous provider's default model id would carry over and
-                // the new provider would reject it. Prompt for a compatible
-                // model so the next turn works without a manual /model step.
-                if set_active {
-                    self.chat_widget
-                        .open_provider_models_popup_for(&id, &provider_name);
+                // Every provider carries its own model, established as part of
+                // adding it. When a model id is supplied, apply and persist it
+                // for this provider so the next turn uses it -- no separate
+                // model-picker path.
+                if set_active && let Some(model) = model {
+                    self.chat_widget.set_model(&model);
+                    self.chat_widget.remember_provider_model(&id, &model);
+                    self.sync_active_thread_model_setting(app_server, model.clone())
+                        .await;
+                    // Persist the active model globally AND remember it for
+                    // this provider, so switching back later reuses it instead
+                    // of re-prompting. Writing only this provider's memory key
+                    // never disturbs other providers' remembered models.
+                    let mut edits = crate::config_update::build_model_selection_edits(
+                        model.as_str(),
+                        None::<String>,
+                    );
+                    edits.push(crate::config_update::build_provider_model_memory_edit(
+                        &id, &model,
+                    ));
+                    if let Err(err) =
+                        crate::config_update::write_config_batch(app_server.request_handle(), edits)
+                            .await
+                    {
+                        let error = format_config_error(&err);
+                        tracing::error!(error = %error, "failed to persist provider model");
+                        self.chat_widget
+                            .add_error_message(format!("Failed to save model: {error}"));
+                    }
                 }
+
+                // A newly activated provider only takes effect on a fresh
+                // session; signal the caller to restart the thread.
+                set_active
             }
             Err(err) => {
                 let error = format_config_error(&err);
                 tracing::error!(error = %error, "failed to persist provider");
                 self.chat_widget
                     .add_error_message(format!("Failed to save provider: {error}"));
+                false
             }
         }
+    }
+
+    /// Persist a provider's model catalog (and its provider block) after a new
+    /// model id (and optional per-model key) was added, then activate that
+    /// model. Returns `true` when the caller should start a fresh session so
+    /// the (re)configured provider/model takes effect.
+    async fn persist_provider_model_catalog(
+        &mut self,
+        app_server: &mut AppServerSession,
+        id: String,
+        provider: codex_model_provider_info::ModelProviderInfo,
+        entries: Vec<codex_model_provider_info::ProviderModelEntry>,
+        model: String,
+    ) -> bool {
+        // Write the provider block (its key may have changed to this model's
+        // own key) and make it active, plus the catalog list, the active model,
+        // and this provider's remembered model -- in one batch.
+        let mut edits = crate::config_update::build_provider_upsert_edits(
+            &id, &provider, /*set_active*/ true,
+        );
+        edits.push(crate::config_update::build_provider_model_catalog_edit(
+            &id, &entries,
+        ));
+        edits.extend(crate::config_update::build_model_selection_edits(
+            model.as_str(),
+            None::<String>,
+        ));
+        edits.push(crate::config_update::build_provider_model_memory_edit(
+            &id, &model,
+        ));
+
+        match crate::config_update::write_config_batch(app_server.request_handle(), edits).await {
+            Ok(_) => {
+                // Mirror the disk writes into the in-memory config so surfaces
+                // that read it back reflect the change without a reload.
+                self.chat_widget
+                    .upsert_in_memory_provider(&id, provider, /*set_active*/ true);
+                self.chat_widget
+                    .set_in_memory_provider_model_catalog(&id, entries);
+                self.chat_widget.set_model(&model);
+                self.chat_widget.remember_provider_model(&id, &model);
+                self.sync_active_thread_model_setting(app_server, model.clone())
+                    .await;
+                self.chat_widget.add_info_message(
+                    format!("Added model {model} to provider {id}"),
+                    /*hint*/ None,
+                );
+                true
+            }
+            Err(err) => {
+                let error = format_config_error(&err);
+                tracing::error!(error = %error, "failed to persist provider model catalog");
+                self.chat_widget
+                    .add_error_message(format!("Failed to save model: {error}"));
+                false
+            }
+        }
+    }
+
+    /// Persist a provider's model catalog after an edit or removal, without
+    /// changing the active provider or provider block. When `remembered_model`
+    /// is `Some`, it also rewrites this provider's remembered model (used when
+    /// the active model was renamed); when `None`, the remembered model is left
+    /// untouched. Refreshes the in-memory copy and returns to the model list.
+    async fn persist_provider_model_catalog_only(
+        &mut self,
+        app_server: &mut AppServerSession,
+        id: String,
+        entries: Vec<codex_model_provider_info::ProviderModelEntry>,
+        remembered_model: Option<String>,
+    ) {
+        let mut edits = vec![crate::config_update::build_provider_model_catalog_edit(
+            &id, &entries,
+        )];
+        if let Some(model) = remembered_model.as_deref() {
+            edits.push(crate::config_update::build_provider_model_memory_edit(
+                &id, model,
+            ));
+        }
+
+        match crate::config_update::write_config_batch(app_server.request_handle(), edits).await {
+            Ok(_) => {
+                self.chat_widget
+                    .set_in_memory_provider_model_catalog(&id, entries);
+                if let Some(model) = remembered_model.as_deref() {
+                    self.chat_widget.remember_provider_model(&id, model);
+                }
+                self.chat_widget.add_info_message(
+                    format!("Updated models for provider {id}"),
+                    /*hint*/ None,
+                );
+            }
+            Err(err) => {
+                let error = format_config_error(&err);
+                tracing::error!(error = %error, "failed to persist provider model catalog");
+                self.chat_widget
+                    .add_error_message(format!("Failed to save models: {error}"));
+            }
+        }
+
+        // Return to the model manager so the change is visible immediately.
+        self.chat_widget.open_provider_models_popup(id);
     }
 
     async fn apply_keymap_clear(&mut self, context: String, action: String) {

@@ -35,6 +35,7 @@ use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::OLLAMA_CHAT_PROVIDER_REMOVED_ERROR;
 use codex_model_provider_info::OLLAMA_OSS_PROVIDER_ID;
 use codex_model_provider_info::OPENAI_PROVIDER_ID;
+use codex_model_provider_info::ProviderModelEntry;
 use codex_protocol::config_types::AutoCompactTokenLimitScope;
 use codex_protocol::config_types::ForcedLoginMethod;
 use codex_protocol::config_types::Personality;
@@ -286,6 +287,22 @@ pub struct ConfigToml {
     /// IDs cannot be overridden.
     #[serde(default, deserialize_with = "deserialize_model_providers")]
     pub model_providers: HashMap<String, ModelProviderInfo>,
+
+    /// Per-provider model memory: maps a provider id to the model id last
+    /// selected for it. This lets switching back to an already-configured
+    /// provider reuse its own model instead of re-prompting or carrying over
+    /// another provider's model. Adding a provider only writes its own entry,
+    /// so other providers' remembered models are never disturbed.
+    #[serde(default)]
+    pub provider_models: Option<HashMap<String, String>>,
+
+    /// Per-provider model catalog: maps a provider id to the list of models it
+    /// serves, each with an optional model-specific API key. This lets a
+    /// gateway provider carry many model ids (some needing their own key) and
+    /// lets `/model` present them for selection. Additive: providers without a
+    /// catalog entry simply have no saved model list.
+    #[serde(default)]
+    pub provider_model_catalog: Option<HashMap<String, Vec<ProviderModelEntry>>>,
 
     /// Maximum number of bytes to include from an AGENTS.md project doc file.
     #[serde(default = "default_project_doc_max_bytes")]

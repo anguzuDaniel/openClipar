@@ -814,6 +814,9 @@ pub(crate) enum AppEvent {
     /// Open the model-provider manager (switch/edit/remove third-party providers).
     OpenProviderManager,
 
+    /// Open the OpenAI model catalog (gpt-5.x presets and reasoning efforts).
+    OpenModelCatalog,
+
     /// Open the per-provider action menu (switch / edit base URL / remove).
     OpenProviderActions {
         id: String,
@@ -825,9 +828,6 @@ pub(crate) enum AppEvent {
     /// Begin the fully-custom OpenAI-compatible provider flow (prompt for id).
     AddCustomProvider,
 
-    /// Prompt for a free-form model id to use with the active non-OpenAI provider.
-    EnterCustomProviderModel,
-
     /// First step of the add/configure provider flow: confirm or edit the base
     /// URL for the provider (pre-filled with the preset or existing value).
     ConfigureProviderConnection {
@@ -835,9 +835,17 @@ pub(crate) enum AppEvent {
         provider: Box<codex_model_provider_info::ModelProviderInfo>,
     },
 
-    /// Second step of the add/configure provider flow: capture the API key and
-    /// persist the provider. A blank key keeps environment-variable auth.
+    /// Second step of the add/configure provider flow: capture the API key.
+    /// A blank key keeps environment-variable auth. Chains into the model step.
     SetProviderApiKey {
+        id: String,
+        provider: Box<codex_model_provider_info::ModelProviderInfo>,
+    },
+
+    /// Third step of the add/configure provider flow: capture the model id to
+    /// use with this provider, then persist and activate. Pre-filled with the
+    /// provider preset's first suggested model when one is known.
+    SetProviderModel {
         id: String,
         provider: Box<codex_model_provider_info::ModelProviderInfo>,
     },
@@ -847,22 +855,78 @@ pub(crate) enum AppEvent {
         id: String,
     },
 
+    /// Begin adding a new model id to a provider's catalog: prompt for the
+    /// model id, then an optional model-specific API key, then save and
+    /// activate it.
+    AddProviderModel {
+        id: String,
+    },
+
+    /// Second step of adding a provider model: prompt for an optional
+    /// model-specific API key for `model`.
+    AddProviderModelKey {
+        id: String,
+        model: String,
+    },
+
+    /// Persist a provider's model catalog (and provider block), then activate
+    /// `model` as the active model for the provider. Used after adding a model
+    /// id (and optional per-model key) to the provider's catalog.
+    PersistProviderModelCatalog {
+        id: String,
+        provider: Box<codex_model_provider_info::ModelProviderInfo>,
+        entries: Vec<codex_model_provider_info::ProviderModelEntry>,
+        model: String,
+    },
+
     /// Persist a provider definition under `[model_providers.<id>]` and,
-    /// optionally, make it the active provider.
+    /// optionally, make it the active provider. When `model` is `Some`, that
+    /// model is applied and persisted as the active model for this provider
+    /// instead of opening the model picker.
     PersistProviderSelection {
         id: String,
         provider: Box<codex_model_provider_info::ModelProviderInfo>,
         set_active: bool,
-    },
-
-    /// Set the active `model_provider` selector.
-    SetActiveProvider {
-        id: String,
+        model: Option<String>,
     },
 
     /// Remove a user-defined provider (and clear the selector when it was active).
     RemoveProvider {
         id: String,
+    },
+
+    /// Open the model manager for a provider: list its model ids with add /
+    /// edit / remove actions.
+    OpenProviderModels {
+        id: String,
+    },
+
+    /// Open the per-model action menu (use / edit / remove) for one model id
+    /// in a provider's catalog.
+    OpenProviderModelActions {
+        id: String,
+        model: String,
+    },
+
+    /// Prompt to rename a model id in a provider's catalog, preserving any
+    /// model-specific API key.
+    EditProviderModel {
+        id: String,
+        model: String,
+    },
+
+    /// Remove a model id from a provider's catalog.
+    RemoveProviderModel {
+        id: String,
+        model: String,
+    },
+
+    /// Persist a provider's model catalog without changing the active model or
+    /// provider (used by edit/remove of a catalog entry).
+    PersistProviderModelCatalogOnly {
+        id: String,
+        entries: Vec<codex_model_provider_info::ProviderModelEntry>,
+        remembered_model: Option<String>,
     },
 
     /// Open the confirmation prompt before enabling full access mode.

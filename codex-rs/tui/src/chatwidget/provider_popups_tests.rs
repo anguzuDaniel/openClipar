@@ -1,6 +1,7 @@
 use super::apply_inline_api_key;
 use super::is_built_in_provider;
 use super::validate_custom_provider_id;
+use super::validate_provider_model_id;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::WireApi;
 use codex_model_provider_info::third_party::custom_openai_compatible_provider;
@@ -88,6 +89,33 @@ fn inline_api_key_replaces_env_var_auth() {
     );
     assert_eq!(provider.env_key, None);
     assert_eq!(provider.env_key_instructions, None);
+}
+
+#[test]
+fn validate_provider_model_id_accepts_real_model() {
+    assert_eq!(validate_provider_model_id("gpt-4o"), Ok(()));
+    assert_eq!(validate_provider_model_id("claude-sonnet-4-5"), Ok(()));
+}
+
+#[test]
+fn validate_provider_model_id_rejects_empty() {
+    assert_eq!(
+        validate_provider_model_id(""),
+        Err("Model id cannot be empty.".to_string())
+    );
+}
+
+#[test]
+fn validate_provider_model_id_rejects_url() {
+    let err = validate_provider_model_id("https://agentrouter.org/v1/").unwrap_err();
+    assert!(err.contains("URL"), "unexpected message: {err}");
+}
+
+#[test]
+fn validate_provider_model_id_rejects_pasted_api_key() {
+    let err = validate_provider_model_id("sk-NzQEaGxFODq80FED0JKBx7ycd2voAOFyLfRz1kvmslGEW3Oe")
+        .unwrap_err();
+    assert!(err.contains("API key"), "unexpected message: {err}");
 }
 
 #[test]

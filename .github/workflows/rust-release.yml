@@ -59,7 +59,7 @@ jobs:
     runs-on: ${{ matrix.runs_on || matrix.runner }}
     # Release builds can take a long time, so leave some headroom to avoid
     # having to restart the full workflow due to a timeout.
-    timeout-minutes: 90
+    timeout-minutes: 180
     permissions:
       contents: read
       id-token: write
@@ -79,50 +79,50 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-xlarge
+          - runner: macos-15
             target: aarch64-apple-darwin
             bundle: primary
             artifact_name: aarch64-apple-darwin
             binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            build_dmg: "true"
-          - runner: macos-15-xlarge
+            build_dmg: "false"
+          - runner: macos-15
             target: aarch64-apple-darwin
             bundle: app-server
             artifact_name: aarch64-apple-darwin-app-server
             binaries: "codex-app-server codex-code-mode-host"
             build_dmg: "false"
-          - runner: macos-15-xlarge
+          - runner: macos-15
             target: x86_64-apple-darwin
             bundle: primary
             artifact_name: x86_64-apple-darwin
             binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            build_dmg: "true"
-          - runner: macos-15-xlarge
+            build_dmg: "false"
+          - runner: macos-15
             target: x86_64-apple-darwin
             bundle: app-server
             artifact_name: x86_64-apple-darwin-app-server
             binaries: "codex-app-server codex-code-mode-host"
             build_dmg: "false"
           # Release artifacts intentionally ship MUSL-linked Linux binaries.
-          - runner: ${{ github.event.repository.name }}-linux-x64-xl
+          - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
             bundle: primary
             artifact_name: x86_64-unknown-linux-musl
             binaries: "codex codex-code-mode-host codex-responses-api-proxy bwrap"
             build_dmg: "false"
-          - runner: ${{ github.event.repository.name }}-linux-x64-xl
+          - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
             bundle: app-server
             artifact_name: x86_64-unknown-linux-musl-app-server
             binaries: "codex-app-server codex-code-mode-host"
             build_dmg: "false"
-          - runner: ${{ github.event.repository.name }}-linux-arm64
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             bundle: primary
             artifact_name: aarch64-unknown-linux-musl
             binaries: "codex codex-code-mode-host codex-responses-api-proxy bwrap"
             build_dmg: "false"
-          - runner: ${{ github.event.repository.name }}-linux-arm64
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             bundle: app-server
             artifact_name: aarch64-unknown-linux-musl-app-server
@@ -286,39 +286,6 @@ jobs:
           path: codex-rs/symbols-dist/${{ matrix.artifact_name }}/*
           if-no-files-found: error
 
-      - if: ${{ runner.os == 'macOS' }}
-        name: Stage unsigned macOS artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          target="${{ matrix.target }}"
-          release_dir="target/${target}/release"
-          dest="unsigned-dist/${target}"
-          mkdir -p "$dest"
-
-          for binary in ${{ matrix.binaries }}; do
-            binary_path="${release_dir}/${binary}"
-            unsigned_name="${binary}-${target}-unsigned"
-            unsigned_path="${dest}/${unsigned_name}"
-            if [[ ! -f "${binary_path}" ]]; then
-              echo "Binary ${binary_path} not found"
-              exit 1
-            fi
-
-            cp "${binary_path}" "${unsigned_path}"
-            tar -C "$dest" -czf "${unsigned_path}.tar.gz" "${unsigned_name}"
-            zstd -T0 -19 --rm "${unsigned_path}"
-          done
-
-      - if: ${{ runner.os == 'macOS' }}
-        name: Upload unsigned macOS artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-unsigned
-          path: codex-rs/unsigned-dist/${{ matrix.target }}/*
-          if-no-files-found: error
-
       - if: ${{ contains(matrix.target, 'linux') }}
         name: Cosign Linux artifacts
         uses: ./.github/actions/linux-code-sign
@@ -328,7 +295,6 @@ jobs:
           binaries: ${{ matrix.binaries }}
 
       - name: Stage artifacts
-        if: ${{ runner.os != 'macOS' }}
         shell: bash
         run: |
           dest="dist/${{ matrix.target }}"
@@ -367,7 +333,6 @@ jobs:
           fi
 
       - name: Download packaged zsh manifest
-        if: ${{ runner.os != 'macOS' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -376,7 +341,6 @@ jobs:
             -o "${RUNNER_TEMP}/codex-zsh"
 
       - name: Build Codex package archive
-        if: ${{ runner.os != 'macOS' }}
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -391,7 +355,7 @@ jobs:
             --zsh-manifest "${RUNNER_TEMP}/codex-zsh"
 
       - name: Build Python runtime wheel
-        if: ${{ matrix.bundle == 'primary' && runner.os != 'macOS' }}
+        if: ${{ matrix.bundle == 'primary' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -434,7 +398,7 @@ jobs:
           "${RUNNER_TEMP}/python-runtime-build-venv/bin/python" -m build --wheel --outdir "$wheel_dir" "$stage_dir"
 
       - name: Upload Python runtime wheel
-        if: ${{ matrix.bundle == 'primary' && runner.os != 'macOS' }}
+        if: ${{ matrix.bundle == 'primary' }}
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: python-runtime-wheel-${{ matrix.target }}
@@ -442,7 +406,6 @@ jobs:
           if-no-files-found: error
 
       - name: Compress artifacts
-        if: ${{ runner.os != 'macOS' }}
         shell: bash
         run: |
           # Path that contains the uncompressed binaries for the current
@@ -479,620 +442,12 @@ jobs:
           done
 
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        if: ${{ runner.os != 'macOS' }}
         with:
           name: ${{ matrix.artifact_name }}
           # Upload the per-binary .zst files, .tar.gz equivalents, and any
           # prebuilt archives staged above.
           path: |
             codex-rs/dist/${{ matrix.target }}/*
-
-  sign-macos-binaries:
-    needs: build
-    name: Sign macOS binaries - ${{ matrix.target }} - ${{ matrix.bundle }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment:
-      name: codesigning
-      deployment: false
-    permissions:
-      contents: read
-      id-token: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            bundle: primary
-            artifact_name: aarch64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-          - target: aarch64-apple-darwin
-            bundle: app-server
-            artifact_name: aarch64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-          - target: x86_64-apple-darwin
-            bundle: primary
-            artifact_name: x86_64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-          - target: x86_64-apple-darwin
-            bundle: app-server
-            artifact_name: x86_64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Download unsigned macOS binaries
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-unsigned
-          path: ${{ runner.temp }}/unsigned-macos
-
-      - name: Set up AKV PKCS11 macOS signing
-        uses: ./.github/actions/setup-akv-pkcs11-codesigning
-        with:
-          rcodesign-blob-uri: ${{ secrets.AKV_CODESIGN_RCODESIGN_BLOB_URI }}
-          rcodesign-sha256: ${{ secrets.AKV_CODESIGN_RCODESIGN_SHA256 }}
-          akv-pkcs11-library-blob-uri: ${{ secrets.AKV_CODESIGN_PKCS11_LIBRARY_BLOB_URI }}
-          akv-pkcs11-library-sha256: ${{ secrets.AKV_CODESIGN_PKCS11_LIBRARY_SHA256 }}
-          azure-client-id: ${{ secrets.AKV_CODESIGN_AZURE_CLIENT_ID }}
-          azure-tenant-id: ${{ secrets.AKV_CODESIGN_TENANT }}
-          azure-subscription-id: ${{ secrets.AKV_CODESIGN_SUBSCRIPTION }}
-          key-vault-name: ${{ secrets.AKV_CODESIGN_KEY_VAULT_NAME }}
-          key-name: ${{ secrets.AKV_CODESIGN_KEY_NAME }}
-          key-version: ${{ secrets.AKV_CODESIGN_KEY_VERSION || '' }}
-          certificate-sha256: ${{ secrets.AKV_CODESIGN_CERTIFICATE_SHA256 || '' }}
-
-      - name: Sign and notarize macOS binaries
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          BINARIES: ${{ matrix.binaries }}
-          APPLE_NOTARIZATION_KEY_P8: ${{ secrets.APPLE_NOTARIZATION_KEY_P8 }}
-          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
-          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-
-          input_dir="${RUNNER_TEMP}/unsigned-macos"
-          output_dir="${GITHUB_WORKSPACE}/signed-macos/${TARGET}"
-          report_dir="${GITHUB_WORKSPACE}/macos-binary-signing-verification/${TARGET}"
-          mkdir -p "$output_dir" "$report_dir"
-
-          for binary in ${BINARIES}; do
-            unsigned_path="${input_dir}/${binary}-${TARGET}-unsigned.zst"
-            signed_path="${output_dir}/${binary}"
-            if [[ ! -f "$unsigned_path" ]]; then
-              echo "Unsigned binary $unsigned_path not found"
-              exit 1
-            fi
-
-            zstd -d --stdout "$unsigned_path" >"$signed_path"
-            chmod 0755 "$signed_path"
-
-            entitlements="${GITHUB_WORKSPACE}/.github/scripts/macos-signing/${binary}.entitlements.plist"
-            if [[ ! -f "$entitlements" ]]; then
-              echo "Entitlements file $entitlements not found"
-              exit 1
-            fi
-
-            .github/scripts/macos-signing/sign_macos_code.sh \
-              --target "$signed_path" \
-              --identity unused \
-              --deep false \
-              --identifier "$binary" \
-              --options runtime \
-              --timestamp true \
-              --entitlements "$entitlements"
-
-            mkdir -p "${report_dir}/${binary}"
-            rcodesign print-signature-info "$signed_path" \
-              >"${report_dir}/${binary}/signature-info.yaml"
-
-            .github/scripts/macos-signing/notarize_macos_binary_with_rcodesign.sh \
-              --binary "$signed_path" \
-              --report-dir "${report_dir}/${binary}"
-          done
-
-      - name: Upload signed macOS binaries
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-signed-binaries
-          path: signed-macos/${{ matrix.target }}/*
-          if-no-files-found: error
-
-      - name: Upload binary signing verification
-        if: ${{ always() }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-binary-signing-verification
-          path: macos-binary-signing-verification/${{ matrix.target }}/
-          if-no-files-found: warn
-
-  package-macos:
-    needs: sign-macos-binaries
-    name: Package macOS artifacts - ${{ matrix.target }} - ${{ matrix.bundle }}
-    runs-on: macos-15-xlarge
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: codex-rs
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            bundle: primary
-            artifact_name: aarch64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            build_dmg: "true"
-          - target: aarch64-apple-darwin
-            bundle: app-server
-            artifact_name: aarch64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-            build_dmg: "false"
-          - target: x86_64-apple-darwin
-            bundle: primary
-            artifact_name: x86_64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            build_dmg: "true"
-          - target: x86_64-apple-darwin
-            bundle: app-server
-            artifact_name: x86_64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-            build_dmg: "false"
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Download signed macOS binaries
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-signed-binaries
-          path: codex-rs/target/${{ matrix.target }}/release
-
-      - name: Verify signed macOS binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          for binary in ${{ matrix.binaries }}; do
-            binary_path="target/${{ matrix.target }}/release/${binary}"
-            chmod 0755 "$binary_path"
-            codesign --verify --strict --verbose=2 "$binary_path"
-          done
-
-      - name: Build unsigned macOS DMG
-        if: ${{ matrix.build_dmg == 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          target="${{ matrix.target }}"
-          release_dir="target/${target}/release"
-          dmg_root="${RUNNER_TEMP}/codex-dmg-root-${target}"
-          volname="Codex (${target})"
-          dmg_path="${release_dir}/codex-${target}.dmg"
-
-          rm -rf "$dmg_root"
-          mkdir -p "$dmg_root"
-
-          for binary in ${{ matrix.binaries }}; do
-            binary_path="${release_dir}/${binary}"
-            if [[ ! -f "$binary_path" ]]; then
-              echo "Binary $binary_path not found"
-              exit 1
-            fi
-            ditto "$binary_path" "${dmg_root}/${binary}"
-          done
-
-          rm -f "$dmg_path"
-          hdiutil create \
-            -volname "$volname" \
-            -srcfolder "$dmg_root" \
-            -format UDZO \
-            -ov \
-            "$dmg_path"
-
-          if [[ ! -f "$dmg_path" ]]; then
-            echo "DMG $dmg_path not found after build"
-            exit 1
-          fi
-
-      - name: Upload unsigned macOS DMG
-        if: ${{ matrix.build_dmg == 'true' }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-unsigned-dmg
-          path: codex-rs/target/${{ matrix.target }}/release/codex-${{ matrix.target }}.dmg
-          if-no-files-found: error
-
-      - name: Stage macOS artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          dest="dist/${{ matrix.target }}"
-          mkdir -p "$dest"
-
-          for binary in ${{ matrix.binaries }}; do
-            # Both variants package the host, but only the primary bundle publishes
-            # standalone binary archives to avoid duplicate release asset names.
-            if [[ "${{ matrix.bundle }}" == "app-server" && "$binary" == "codex-code-mode-host" ]]; then
-              continue
-            fi
-            cp "target/${{ matrix.target }}/release/${binary}" "$dest/${binary}-${{ matrix.target }}"
-          done
-
-      - name: Download packaged zsh manifest
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fsSL \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${CODEX_ZSH_RELEASE_TAG}/codex-zsh" \
-            -o "${RUNNER_TEMP}/codex-zsh"
-
-      - name: Build Codex package archive
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          BUNDLE: ${{ matrix.bundle }}
-        run: |
-          set -euo pipefail
-          bash "${GITHUB_WORKSPACE}/.github/scripts/build-codex-package-archive.sh" \
-            --target "$TARGET" \
-            --bundle "$BUNDLE" \
-            --entrypoint-dir "target/${TARGET}/release" \
-            --archive-dir "dist/${TARGET}" \
-            --zsh-manifest "${RUNNER_TEMP}/codex-zsh"
-
-      - name: Build Python runtime wheel
-        if: ${{ matrix.bundle == 'primary' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          case "${{ matrix.target }}" in
-            aarch64-apple-darwin)
-              platform_tag="macosx_11_0_arm64"
-              ;;
-            x86_64-apple-darwin)
-              platform_tag="macosx_10_9_x86_64"
-              ;;
-            *)
-              echo "No Python runtime wheel platform tag for ${{ matrix.target }}"
-              exit 1
-              ;;
-          esac
-
-          python3 -m venv "${RUNNER_TEMP}/python-runtime-build-venv"
-          "${RUNNER_TEMP}/python-runtime-build-venv/bin/python" -m pip install build
-
-          stage_dir="${RUNNER_TEMP}/openai-codex-cli-bin-${{ matrix.target }}"
-          wheel_dir="${GITHUB_WORKSPACE}/python-runtime-dist/${{ matrix.target }}"
-          python3 \
-            "${GITHUB_WORKSPACE}/sdk/python/scripts/update_sdk_artifacts.py" \
-            stage-runtime \
-            "$stage_dir" \
-            "dist/${{ matrix.target }}/codex-package-${{ matrix.target }}.tar.gz" \
-            --codex-version "${GITHUB_REF_NAME}" \
-            --platform-tag "$platform_tag"
-          "${RUNNER_TEMP}/python-runtime-build-venv/bin/python" -m build --wheel --outdir "$wheel_dir" "$stage_dir"
-
-      - name: Upload Python runtime wheel
-        if: ${{ matrix.bundle == 'primary' }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: python-runtime-wheel-${{ matrix.target }}
-          path: python-runtime-dist/${{ matrix.target }}/*.whl
-          if-no-files-found: error
-
-      - name: Compress artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          dest="dist/${{ matrix.target }}"
-          for f in "$dest"/*; do
-            base="$(basename "$f")"
-            if [[ "$base" == *.tar.gz || "$base" == *.tar.zst || "$base" == *.zip || "$base" == *.dmg ]]; then
-              continue
-            fi
-
-            tar -C "$dest" -czf "$dest/${base}.tar.gz" "$base"
-            zstd -T0 -19 --rm "$dest/$base"
-          done
-
-      - name: Upload packaged macOS artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-packaged
-          path: codex-rs/dist/${{ matrix.target }}/*
-          if-no-files-found: error
-
-  sign-macos-dmg:
-    needs: package-macos
-    name: Sign macOS DMG - ${{ matrix.target }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment:
-      name: codesigning
-      deployment: false
-    permissions:
-      contents: read
-      id-token: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            artifact_name: aarch64-apple-darwin
-          - target: x86_64-apple-darwin
-            artifact_name: x86_64-apple-darwin
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Download unsigned macOS DMG
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-unsigned-dmg
-          path: ${{ runner.temp }}/unsigned-dmg
-
-      - name: Set up AKV PKCS11 macOS signing
-        uses: ./.github/actions/setup-akv-pkcs11-codesigning
-        with:
-          rcodesign-blob-uri: ${{ secrets.AKV_CODESIGN_RCODESIGN_BLOB_URI }}
-          rcodesign-sha256: ${{ secrets.AKV_CODESIGN_RCODESIGN_SHA256 }}
-          akv-pkcs11-library-blob-uri: ${{ secrets.AKV_CODESIGN_PKCS11_LIBRARY_BLOB_URI }}
-          akv-pkcs11-library-sha256: ${{ secrets.AKV_CODESIGN_PKCS11_LIBRARY_SHA256 }}
-          azure-client-id: ${{ secrets.AKV_CODESIGN_AZURE_CLIENT_ID }}
-          azure-tenant-id: ${{ secrets.AKV_CODESIGN_TENANT }}
-          azure-subscription-id: ${{ secrets.AKV_CODESIGN_SUBSCRIPTION }}
-          key-vault-name: ${{ secrets.AKV_CODESIGN_KEY_VAULT_NAME }}
-          key-name: ${{ secrets.AKV_CODESIGN_KEY_NAME }}
-          key-version: ${{ secrets.AKV_CODESIGN_KEY_VERSION || '' }}
-          certificate-sha256: ${{ secrets.AKV_CODESIGN_CERTIFICATE_SHA256 || '' }}
-
-      - name: Sign, notarize, and staple macOS DMG
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          APPLE_NOTARIZATION_KEY_P8: ${{ secrets.APPLE_NOTARIZATION_KEY_P8 }}
-          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
-          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-
-          dmg_path="${RUNNER_TEMP}/unsigned-dmg/codex-${TARGET}.dmg"
-          report_dir="${GITHUB_WORKSPACE}/macos-dmg-signing-verification/${TARGET}"
-          if [[ ! -f "$dmg_path" ]]; then
-            echo "Unsigned DMG $dmg_path not found"
-            exit 1
-          fi
-
-          .github/scripts/macos-signing/sign_macos_code.sh \
-            --target "$dmg_path" \
-            --identity unused \
-            --deep false \
-            --timestamp true
-
-          mkdir -p "$report_dir"
-          rcodesign print-signature-info "$dmg_path" \
-            >"${report_dir}/signature-info-before-notarization.yaml"
-
-          .github/scripts/macos-signing/notarize_macos_dmg_with_rcodesign.sh \
-            --dmg "$dmg_path" \
-            --report-dir "$report_dir"
-
-          rcodesign print-signature-info "$dmg_path" \
-            >"${report_dir}/signature-info.yaml"
-
-      - name: Upload signed macOS DMG
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-signed-dmg
-          path: ${{ runner.temp }}/unsigned-dmg/codex-${{ matrix.target }}.dmg
-          if-no-files-found: error
-
-      - name: Upload DMG signing verification
-        if: ${{ always() }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}-dmg-signing-verification
-          path: macos-dmg-signing-verification/${{ matrix.target }}/
-          if-no-files-found: warn
-
-  finalize-macos:
-    needs:
-      - package-macos
-      - sign-macos-dmg
-    name: Verify macOS artifacts - ${{ matrix.target }} - ${{ matrix.bundle }}
-    runs-on: macos-15-xlarge
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: codex-rs
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            bundle: primary
-            artifact_name: aarch64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            verify_dmg: "true"
-          - target: aarch64-apple-darwin
-            bundle: app-server
-            artifact_name: aarch64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-            verify_dmg: "false"
-          - target: x86_64-apple-darwin
-            bundle: primary
-            artifact_name: x86_64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-responses-api-proxy"
-            verify_dmg: "true"
-          - target: x86_64-apple-darwin
-            bundle: app-server
-            artifact_name: x86_64-apple-darwin-app-server
-            binaries: "codex-app-server codex-code-mode-host"
-            verify_dmg: "false"
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Download packaged macOS artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-packaged
-          path: codex-rs/dist/${{ matrix.target }}
-
-      - name: Download signed macOS binaries
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-signed-binaries
-          path: ${{ runner.temp }}/signed-binaries
-
-      - name: Download signed macOS DMG
-        if: ${{ matrix.verify_dmg == 'true' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: ${{ matrix.artifact_name }}-signed-dmg
-          path: ${{ runner.temp }}/signed-dmg
-
-      - name: Verify signed macOS artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          target="${{ matrix.target }}"
-          packaged_dir="dist/${target}"
-          case "$target" in
-            aarch64-apple-darwin) expected_arch="arm64" ;;
-            x86_64-apple-darwin) expected_arch="x86_64" ;;
-            *)
-              echo "Unexpected macOS target: $target"
-              exit 1
-              ;;
-          esac
-
-          verify_signed_binary() {
-            local path="$1"
-            local binary="$2"
-            local actual_entitlements expected_entitlements normalized_actual normalized_expected
-
-            chmod 0755 "$path"
-            lipo "$path" -verify_arch "$expected_arch"
-            codesign --verify --strict --verbose=2 "$path"
-
-            expected_entitlements="${GITHUB_WORKSPACE}/.github/scripts/macos-signing/${binary}.entitlements.plist"
-            if [[ ! -f "$expected_entitlements" ]]; then
-              echo "Expected entitlements file $expected_entitlements not found"
-              exit 1
-            fi
-            actual_entitlements="$(mktemp)"
-            normalized_actual="$(mktemp)"
-            normalized_expected="$(mktemp)"
-            codesign -d --entitlements :- "$path" >"$actual_entitlements"
-            plutil -convert xml1 -o "$normalized_actual" "$actual_entitlements"
-            plutil -convert xml1 -o "$normalized_expected" "$expected_entitlements"
-            diff -u "$normalized_expected" "$normalized_actual"
-            rm -f "$actual_entitlements" "$normalized_actual" "$normalized_expected"
-          }
-
-          for binary in ${{ matrix.binaries }}; do
-            binary_path="${RUNNER_TEMP}/signed-binaries/${binary}"
-            verify_signed_binary "$binary_path" "$binary"
-
-            # The app-server package contains the host, but its standalone archives
-            # are omitted above to avoid duplicate release asset names.
-            if [[ "${{ matrix.bundle }}" == "app-server" && "$binary" == "codex-code-mode-host" ]]; then
-              continue
-            fi
-
-            direct_archive_dir="${RUNNER_TEMP}/direct-archive-${binary}-${target}"
-            rm -rf "$direct_archive_dir"
-            mkdir -p "$direct_archive_dir"
-            tar -xzf "${packaged_dir}/${binary}-${target}.tar.gz" -C "$direct_archive_dir"
-            verify_signed_binary "${direct_archive_dir}/${binary}-${target}" "$binary"
-
-            direct_zstd_path="${RUNNER_TEMP}/${binary}-${target}-from-zstd"
-            zstd -d --stdout "${packaged_dir}/${binary}-${target}.zst" >"$direct_zstd_path"
-            verify_signed_binary "$direct_zstd_path" "$binary"
-          done
-
-          case "${{ matrix.bundle }}" in
-            primary)
-              package_stem="codex-package"
-              package_entrypoint="codex"
-              ;;
-            app-server)
-              package_stem="codex-app-server-package"
-              package_entrypoint="codex-app-server"
-              ;;
-            *)
-              echo "Unexpected macOS bundle: ${{ matrix.bundle }}"
-              exit 1
-              ;;
-          esac
-
-          package_dir="${RUNNER_TEMP}/${package_stem}-${target}"
-          rm -rf "$package_dir"
-          mkdir -p "$package_dir"
-          tar -xzf "${packaged_dir}/${package_stem}-${target}.tar.gz" -C "$package_dir"
-          verify_signed_binary "${package_dir}/bin/${package_entrypoint}" "$package_entrypoint"
-          verify_signed_binary "${package_dir}/bin/codex-code-mode-host" "codex-code-mode-host"
-
-          if [[ "${{ matrix.verify_dmg }}" != "true" ]]; then
-            exit 0
-          fi
-
-          dmg_path="${RUNNER_TEMP}/signed-dmg/codex-${target}.dmg"
-          mount_dir="${RUNNER_TEMP}/codex-dmg-mount-${target}"
-          if [[ ! -f "$dmg_path" ]]; then
-            echo "Signed DMG $dmg_path not found"
-            exit 1
-          fi
-
-          hdiutil verify "$dmg_path"
-          codesign --verify --strict --verbose=2 "$dmg_path"
-          xcrun stapler validate "$dmg_path"
-
-          rm -rf "$mount_dir"
-          mkdir -p "$mount_dir"
-          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_dir"
-          cleanup_mount() {
-            hdiutil detach "$mount_dir" >/dev/null
-          }
-          trap cleanup_mount EXIT
-
-          for binary in ${{ matrix.binaries }}; do
-            verify_signed_binary "${mount_dir}/${binary}" "$binary"
-          done
-
-          cleanup_mount
-          trap - EXIT
-          cp "$dmg_path" "dist/${target}/codex-${target}.dmg"
-
-      - name: Upload verified macOS artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact_name }}
-          path: codex-rs/dist/${{ matrix.target }}/*
-          if-no-files-found: error
 
   build-windows:
     needs: tag-check
@@ -1110,7 +465,6 @@ jobs:
     needs:
       - tag-check
       - build
-      - finalize-macos
       - build-windows
       - argument-comment-lint-release-assets
     if: >-
@@ -1118,7 +472,6 @@ jobs:
         always() &&
         needs.tag-check.result == 'success' &&
         needs.build.result == 'success' &&
-        needs.finalize-macos.result == 'success' &&
         needs.build-windows.result == 'success' &&
         needs.argument-comment-lint-release-assets.result == 'success'
       }}
@@ -1314,17 +667,14 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     permissions:
-      id-token: write # Required for OIDC
       contents: read
 
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
-          # Node 24 bundles npm >= 11.5.1, which trusted publishing requires.
           node-version: 24
           registry-url: "https://registry.npmjs.org"
-          scope: "@openai"
 
       - name: Download npm tarballs from release
         env:
@@ -1351,11 +701,11 @@ jobs:
               --dir dist/npm
           done
 
-      # No NODE_AUTH_TOKEN needed because we use OIDC.
       - name: Publish to npm
         env:
           VERSION: ${{ needs.release.outputs.version }}
           NPM_TAG: ${{ needs.release.outputs.npm_tag }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           prefix=""

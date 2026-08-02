@@ -1,19 +1,21 @@
-use super::provider_display_label;
+use super::default_model_for_provider;
 use codex_model_provider_info::third_party::QWEN_PROVIDER_ID;
 use codex_model_provider_info::third_party::third_party_provider_preset;
 use pretty_assertions::assert_eq;
 
 #[test]
-fn provider_display_label_prefers_name() {
-    assert_eq!(provider_display_label("qwen", "Qwen"), "Qwen".to_string());
+fn default_model_for_provider_returns_first_suggested() {
+    // Qwen's first suggested model is the default when switching to it.
+    assert_eq!(
+        default_model_for_provider(QWEN_PROVIDER_ID),
+        Some("qwen-max".to_string())
+    );
 }
 
 #[test]
-fn provider_display_label_falls_back_to_id_when_name_blank() {
-    assert_eq!(
-        provider_display_label("my-gateway", "   "),
-        "my-gateway".to_string()
-    );
+fn default_model_for_provider_none_for_custom_provider() {
+    // A fully custom provider has no preset, so there is no default model.
+    assert_eq!(default_model_for_provider("my-gateway"), None);
 }
 
 #[test]
