@@ -1,15 +1,15 @@
 {
-  "name": "@openai/codex-sdk",
+  "name": "openclipar-sdk",
   "version": "0.0.0-dev",
-  "description": "TypeScript SDK for Codex APIs.",
+  "description": "TypeScript SDK for openClipar.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/openai/codex.git",
+    "url": "git+https://github.com/anguzuDaniel/openClipar.git",
     "directory": "sdk/typescript"
   },
   "keywords": [
-    "openai",
-    "codex",
+    "openclipar",
+    "coding-agent",
     "sdk",
     "typescript",
     "api"

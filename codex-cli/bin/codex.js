@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Unified entry point for the Codex CLI.
+// Unified entry point for the openClipar CLI.
 
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "fs";
@@ -103,7 +103,7 @@ function findCodexExecutable() {
         ? "pnpm add -g openclipar@latest"
         : "npm install -g openclipar@latest";
   throw new Error(
-    `Missing optional dependency ${platformPackage}. Reinstall Codex: ${updateCommand}`,
+    `Missing optional dependency ${platformPackage}. Reinstall openClipar: ${updateCommand}`,
   );
 }
 

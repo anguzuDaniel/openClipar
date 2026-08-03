@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   prepare:
-    # Prevent scheduled runs on forks (no secrets, wastes Actions minutes)
+    # This upstream-only model refresh is intentionally disabled for forks.
     if: github.repository == 'openai/codex'
     environment:
       name: rust-release-prepare

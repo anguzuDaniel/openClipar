@@ -5,17 +5,14 @@
 # git push origin rust-v0.1.0
 # ```
 #
-# Tag releases sign macOS binaries and DMGs through the protected `codesigning`
-# GitHub environment and Azure Key Vault before final verification on macOS.
+# Tag releases build cross-platform artifacts, create a GitHub release, and publish
+# the fork-owned npm packages.
 
 name: rust-release
 on:
   push:
     tags:
       - "rust-v*.*.*"
-
-env:
-  CODEX_ZSH_RELEASE_TAG: codex-zsh-v0.1.0
 
 concurrency:
   group: ${{ github.workflow }}
@@ -332,14 +329,6 @@ jobs:
             cp target/${{ matrix.target }}/release/codex-${{ matrix.target }}.dmg "$dest/codex-${{ matrix.target }}.dmg"
           fi
 
-      - name: Download packaged zsh manifest
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fsSL \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${CODEX_ZSH_RELEASE_TAG}/codex-zsh" \
-            -o "${RUNNER_TEMP}/codex-zsh"
-
       - name: Build Codex package archive
         shell: bash
         env:
@@ -352,7 +341,7 @@ jobs:
             --bundle "$BUNDLE" \
             --entrypoint-dir "target/${TARGET}/release" \
             --archive-dir "dist/${TARGET}" \
-            --zsh-manifest "${RUNNER_TEMP}/codex-zsh"
+            --zsh-manifest "${GITHUB_WORKSPACE}/scripts/codex_package/codex-zsh"
 
       - name: Build Python runtime wheel
         if: ${{ matrix.bundle == 'primary' }}
@@ -384,7 +373,7 @@ jobs:
           # the Homebrew Python as externally managed under PEP 668.
           "${RUNNER_TEMP}/python-runtime-build-venv/bin/python" -m pip install build
 
-          stage_dir="${RUNNER_TEMP}/openai-codex-cli-bin-${{ matrix.target }}"
+          stage_dir="${RUNNER_TEMP}/openclipar-cli-bin-${{ matrix.target }}"
           wheel_dir="${GITHUB_WORKSPACE}/python-runtime-dist/${{ matrix.target }}"
           stage_runtime_args=(
             "${GITHUB_WORKSPACE}/sdk/python/scripts/update_sdk_artifacts.py"
@@ -652,9 +641,7 @@ jobs:
           tag: ${{ github.ref_name }}
           config: .github/dotslash-argument-comment-lint-config.json
 
-  # Publish to npm using OIDC authentication.
-  # July 31, 2025: https://github.blog/changelog/2025-07-31-npm-trusted-publishing-with-oidc-is-generally-available/
-  # npm docs: https://docs.npmjs.com/trusted-publishers
+  # Publish fork-owned packages with an npm automation token stored as NPM_TOKEN.
   publish-npm:
     # Publish to npm for stable releases and alpha pre-releases with numeric suffixes.
     if: >-
@@ -717,7 +704,7 @@ jobs:
           sdk_tarball="dist/npm/codex-sdk-npm-${VERSION}.tgz"
           # Keep this list in sync with CODEX_PLATFORM_PACKAGES in
           # codex-cli/scripts/build_npm_package.py. The root wrapper advances
-          # @openai/codex@latest as soon as it publishes, so every platform
+          # openclipar@latest as soon as it publishes, so every platform
           # package it aliases must already exist in the registry first.
           platform_tarballs=(
             "dist/npm/codex-npm-linux-x64-${VERSION}.tgz"
@@ -757,7 +744,7 @@ jobs:
           done
 
           # npm returns HTTP 409 when concurrent publishes update the same
-          # packument. Every platform tarball is a version of @openai/codex,
+          # packument. Every platform tarball is a version of openclipar,
           # so publish all tarballs serially.
           tarballs=(
             "${platform_tarballs[@]}"
@@ -788,7 +775,7 @@ jobs:
                 ;;
             esac
 
-            publish_cmd=(npm publish "${GITHUB_WORKSPACE}/${tarball}")
+            publish_cmd=(npm publish "${GITHUB_WORKSPACE}/${tarball}" --access public)
             if [[ -n "${tag}" ]]; then
               publish_cmd+=(--tag "${tag}")
             fi
@@ -821,6 +808,7 @@ jobs:
       ${{
         !cancelled() &&
         needs.release.result == 'success' &&
+        github.repository == 'openai/codex' &&
         !contains(needs.release.outputs.version, '-')
       }}
     runs-on: ubuntu-latest
@@ -850,6 +838,7 @@ jobs:
       ${{
         !cancelled() &&
         needs.release.result == 'success' &&
+        github.repository == 'openai/codex' &&
         !contains(needs.release.outputs.version, '-')
       }}
     # This job only invokes a GitHub Action to open/update the winget-pkgs PR;

@@ -1,13 +1,13 @@
-# Codex SDK
+# openClipar SDK
 
-Embed the Codex agent in your workflows and apps.
+Embed the openClipar agent in your workflows and apps.
 
-The TypeScript SDK wraps the `codex` CLI from `@openai/codex`. It spawns the CLI and exchanges JSONL events over stdin/stdout.
+The TypeScript SDK wraps the `codex` compatibility binary from `openclipar`. It spawns the CLI and exchanges JSONL events over stdin/stdout.
 
 ## Installation
 
 ```bash
-npm install @openai/codex-sdk
+npm install openclipar-sdk
 ```
 
 Requires Node.js 18+.
@@ -15,7 +15,7 @@ Requires Node.js 18+.
 ## Quickstart
 
 ```typescript
-import { Codex } from "@openai/codex-sdk";
+import { Codex } from "openclipar-sdk";
 
 const codex = new Codex();
 const thread = codex.startThread();
