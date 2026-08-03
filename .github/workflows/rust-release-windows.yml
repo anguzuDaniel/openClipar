@@ -232,7 +232,32 @@ jobs:
             ls -lh "$CARGO_TARGET_DIR/${{ matrix.target }}/release/${binary}.exe"
           done
 
+      - name: Detect Azure signing configuration
+        id: signing
+        shell: bash
+        env:
+          AZURE_ARTIFACT_SIGNING_CLIENT_ID: ${{ secrets.AZURE_ARTIFACT_SIGNING_CLIENT_ID }}
+          AZURE_ARTIFACT_SIGNING_TENANT_ID: ${{ secrets.AZURE_ARTIFACT_SIGNING_TENANT_ID }}
+          AZURE_ARTIFACT_SIGNING_SUBSCRIPTION_ID: ${{ secrets.AZURE_ARTIFACT_SIGNING_SUBSCRIPTION_ID }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${AZURE_ARTIFACT_SIGNING_CLIENT_ID}" \
+            && -n "${AZURE_ARTIFACT_SIGNING_TENANT_ID}" \
+            && -n "${AZURE_ARTIFACT_SIGNING_SUBSCRIPTION_ID}" \
+            && -n "${AZURE_ARTIFACT_SIGNING_ENDPOINT}" \
+            && -n "${AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME}" \
+            && -n "${AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME}" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Azure signing secrets not configured; producing unsigned Windows binaries."
+          fi
+
       - name: Sign Windows binaries with Azure Trusted Signing
+        if: steps.signing.outputs.available == 'true'
         uses: ./.github/actions/windows-code-sign
         with:
           target: ${{ matrix.target }}
