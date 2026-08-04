@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(/tmp/actionlint *)",
+      "Bash(do *)",
+      "Bash(done)",
+      "WebFetch(github.com)",
+      "Bash(curl *)",
+      "Bash(python3 *)",
+      "Bash(npm view *)",
+      "Bash(rm *)",
+      "Bash(pnpm install *)",
+      "Bash(git worktree *)",
+      "Bash(echo *)",
+      "Bash(then *)",
+      "Bash(exit *)",
+      "Bash(fi)",
+      "Bash(cp *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git tag *)",
+      "Bash(git ls-remote *)",
+      "Bash(ruby *)",
+      "Bash(pnpm exec *)",
+      "Bash(sleep *)"
+    ]
+  },
+  "$version": 4
+}

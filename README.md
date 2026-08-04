@@ -1,71 +1,65 @@
-<p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
-<p align="center">
-  <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />
-</p>
-</br>
-If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="https://developers.openai.com/codex/ide">install in your IDE.</a>
-</br>If you want the desktop app experience, run <code>codex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
-</br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
+<p align="center"><strong>openClipar</strong> is a coding agent that runs locally on your computer.</p>
+<p align="center">An independent, open-source fork of <a href="https://github.com/openai/codex">OpenAI Codex CLI</a>.</p>
 
 ---
 
 ## Quickstart
 
-### Installing and running Codex CLI
+### Installing and running openClipar
 
-Run the following on Mac or Linux to install Codex CLI:
-
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | sh
-```
-
-Run the following on Windows to install Codex CLI:
+Install openClipar via npm:
 
 ```shell
-powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
+npm install -g openclipar
 ```
 
-Codex CLI can also be installed via the following package managers:
+Then simply run `openclipar` to get started.
 
-```shell
-# Install using npm
-npm install -g @openai/codex
-```
-
-```shell
-# Install using Homebrew
-brew install --cask codex
-```
-
-Then simply run `codex` to get started.
+> **Note:** The `-g` flag is required. `npm i openclipar` (without `-g`) installs the package locally into `./node_modules` and does **not** put the `openclipar` command on your PATH, which results in `command not found`.
 
 <details>
-<summary>You can also go to the <a href="https://github.com/openai/codex/releases/latest">latest GitHub Release</a> and download the appropriate binary for your platform.</summary>
+<summary>Build from source</summary>
 
-Each GitHub Release contains many executables, but in practice, you likely want one of these:
+You can also build openClipar from source. See [Installing & building](./docs/install.md) for the full toolchain setup, then:
 
-- macOS
-  - Apple Silicon/arm64: `codex-aarch64-apple-darwin.tar.gz`
-  - x86_64 (older Mac hardware): `codex-x86_64-apple-darwin.tar.gz`
-- Linux
-  - x86_64: `codex-x86_64-unknown-linux-musl.tar.gz`
-  - arm64: `codex-aarch64-unknown-linux-musl.tar.gz`
+```shell
+git clone https://github.com/anguzuDaniel/openClipar.git
+cd openClipar/codex-rs
+cargo build
+cargo run --bin codex -- "explain this codebase to me"
+```
 
-Each archive contains a single entry with the platform baked into the name (e.g., `codex-x86_64-unknown-linux-musl`), so you likely want to rename it to `codex` after extracting it.
+The compiled binary is named `codex` internally; the published npm package exposes it as the `openclipar` command.
 
 </details>
 
-### Using Codex with your ChatGPT plan
+### Configuration
 
-Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
+openClipar reads its configuration from `~/.codex` for compatibility with existing Codex setups. See the [configuration docs](./docs/config.md) for available options.
 
-You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
+## Troubleshooting
+
+**`command not found: openclipar` after installing**
+
+1. Make sure you installed globally with `npm install -g openclipar` (a plain `npm i openclipar` only installs locally and won't add the command to your PATH).
+2. Confirm npm's global bin directory is on your PATH:
+
+   ```shell
+   npm prefix -g        # global install prefix
+   which openclipar     # should print a path once installed globally
+   ```
+
+   The `openclipar` symlink is placed in `<prefix>/bin`. On an Intel Mac with Homebrew node this is typically `/usr/local/bin`; on Apple Silicon it's `/opt/homebrew/bin`. If that directory isn't on your PATH, add it to your shell profile (e.g. `~/.zshrc`).
+
+If you instead see a `Missing optional dependency openclipar-<platform>` error, reinstall with `npm install -g openclipar@latest` so the native binary for your platform is fetched.
 
 ## Docs
 
-- [**Codex Documentation**](https://developers.openai.com/codex)
 - [**Contributing**](./docs/contributing.md)
 - [**Installing & building**](./docs/install.md)
-- [**Open source fund**](./docs/open-source-fund.md)
+
+## Relationship to OpenAI Codex
+
+openClipar is a community-maintained fork and is not affiliated with, endorsed by, or supported by OpenAI. It tracks the upstream [openai/codex](https://github.com/openai/codex) project while adapting user-facing branding, packaging, and release infrastructure for independent distribution.
 
 This repository is licensed under the [Apache-2.0 License](LICENSE).

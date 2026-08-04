@@ -12,7 +12,8 @@
   },
   "files": [
     "bin/codex.js",
-    "LICENSE", 
+    "README.md",
+    "LICENSE",
     "NOTICE"
   ],
   "repository": {
