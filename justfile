@@ -212,3 +212,13 @@ log *args:
 [windows]
 log *args:
     $forwarded_args = @($args | Select-Object -Skip 1); if ($forwarded_args.Count -gt 0 -and $forwarded_args[0] -eq "--") { $forwarded_args = @($forwarded_args | Select-Object -Skip 1) }; cargo run -p codex-state --bin logs_client -- @forwarded_args
+
+# Publish a README-only patch of the root `openclipar` npm package, reusing an
+# already-published set of platform binaries. Dry-run by default; pass --publish
+# (requires `npm login`) to actually publish.
+#   just publish-readme-patch 0.1.3 0.1.0            # dry-run
+#   just publish-readme-patch 0.1.3 0.1.0 --publish  # publish
+[no-cd]
+publish-readme-patch *args:
+    {{ python }} {{ justfile_directory() }}/scripts/publish_readme_patch.py {args}
+
