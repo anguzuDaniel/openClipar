@@ -33,6 +33,34 @@ The compiled binary is named `codex` internally; the published npm package expos
 
 </details>
 
+### Updating openClipar
+
+Update to the latest release with the same package manager you installed with:
+
+```shell
+npm install -g openclipar@latest
+# or
+bun install -g openclipar@latest
+# or
+pnpm add -g openclipar@latest
+```
+
+You can check your current version and whether an update is available with:
+
+```shell
+openclipar --version
+openclipar doctor
+```
+
+If you built from source, pull the latest changes and rebuild instead:
+
+```shell
+cd openClipar
+git pull
+cd codex-rs
+cargo build --release
+```
+
 ### Configuration
 
 openClipar reads its configuration from `~/.codex` for compatibility with existing Codex setups. See the [configuration docs](./docs/config.md) for available options.

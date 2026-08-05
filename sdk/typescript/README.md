@@ -12,6 +12,12 @@ npm install openclipar-sdk
 
 Requires Node.js 18+.
 
+To update to the latest version:
+
+```bash
+npm install openclipar-sdk@latest
+```
+
 ## Quickstart
 
 ```typescript
