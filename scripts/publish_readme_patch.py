@@ -58,6 +58,10 @@ def main() -> int:
         action="store_true",
         help="Run `npm publish`. Without this flag the script only does a dry-run pack.",
     )
+    parser.add_argument(
+        "--otp",
+        help="One-time password for npm 2FA (required when the account enforces 2FA on publish).",
+    )
     args = parser.parse_args()
 
     base = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
@@ -92,9 +96,15 @@ def main() -> int:
             json.dumps(package_json, indent=2) + "\n", encoding="utf-8"
         )
 
-        cmd = ["npm", "publish", "--access", "public"] if args.publish else ["npm", "pack", "--dry-run"]
+        if args.publish:
+            cmd = ["npm", "publish", "--access", "public"]
+            if args.otp:
+                cmd += ["--otp", args.otp]
+        else:
+            cmd = ["npm", "pack", "--dry-run"]
         print(f"Staged openclipar@{args.version} (binaries {args.binaries_version}) in {staging}")
-        print(f"Running: {' '.join(cmd)} (cwd={staging})")
+        printable = [("--otp" if c == args.otp and args.otp else c) for c in cmd]
+        print(f"Running: {' '.join(printable)} (cwd={staging})")
         result = subprocess.run(cmd, cwd=staging)
         return result.returncode
 

@@ -1,5 +1,4 @@
 <p align="center"><strong>openClipar</strong> is a coding agent that runs locally on your computer.</p>
-<p align="center">An independent, open-source fork of <a href="https://github.com/openai/codex">OpenAI Codex CLI</a>.</p>
 
 ---
 
