@@ -147,3 +147,7 @@ const codex = new Codex({
 ```
 
 Thread options still take precedence for overlapping settings because they are emitted after these global overrides.
+
+## Relationship to OpenAI Codex
+
+openClipar is a community-maintained fork and is not affiliated with, endorsed by, or supported by OpenAI. It tracks the upstream [openai/codex](https://github.com/openai/codex) project while adapting user-facing branding, packaging, and release infrastructure for independent distribution. Some identifiers (such as the `codex` compatibility binary and `CODEX_*` environment variables) retain their original names for upstream compatibility.
