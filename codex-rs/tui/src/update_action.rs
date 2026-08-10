@@ -41,9 +41,9 @@ impl UpdateAction {
     /// Returns the list of command-line arguments for invoking the update.
     pub fn command_args(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            UpdateAction::NpmGlobalLatest => ("npm", &["install", "-g", "openclipar"]),
-            UpdateAction::BunGlobalLatest => ("bun", &["install", "-g", "openclipar"]),
-            UpdateAction::PnpmGlobalLatest => ("pnpm", &["add", "-g", "openclipar"]),
+            UpdateAction::NpmGlobalLatest => ("npm", &["install", "-g", "openclipar@latest"]),
+            UpdateAction::BunGlobalLatest => ("bun", &["install", "-g", "openclipar@latest"]),
+            UpdateAction::PnpmGlobalLatest => ("pnpm", &["add", "-g", "openclipar@latest"]),
             UpdateAction::BrewUpgrade => ("brew", &["upgrade", "--cask", "codex"]),
             UpdateAction::StandaloneUnix => (
                 "sh",
@@ -145,6 +145,22 @@ mod tests {
                 package_layout: None,
             }),
             Some(UpdateAction::StandaloneWindows)
+        );
+    }
+
+    #[test]
+    fn package_manager_update_commands_pin_latest_tag() {
+        assert_eq!(
+            UpdateAction::NpmGlobalLatest.command_str(),
+            "npm install -g openclipar@latest"
+        );
+        assert_eq!(
+            UpdateAction::BunGlobalLatest.command_str(),
+            "bun install -g openclipar@latest"
+        );
+        assert_eq!(
+            UpdateAction::PnpmGlobalLatest.command_str(),
+            "pnpm add -g openclipar@latest"
         );
     }
 

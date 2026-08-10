@@ -157,10 +157,10 @@ enum Subcommand {
     /// Generate shell completion scripts.
     Completion(CompletionCommand),
 
-    /// Update Codex to the latest version.
+    /// Update openClipar to the latest version.
     Update,
 
-    /// Diagnose local Codex installation, config, auth, and runtime health.
+    /// Diagnose local openClipar installation, config, auth, and runtime health.
     Doctor(DoctorCommand),
 
     /// Run commands within a Codex-provided sandbox.
@@ -761,7 +761,7 @@ fn handle_app_exit(exit_info: AppExitInfo) -> anyhow::Result<()> {
 fn run_update_action(action: UpdateAction) -> anyhow::Result<()> {
     println!();
     let cmd_str = action.command_str();
-    println!("Updating Codex via `{cmd_str}`...");
+    println!("Updating openClipar via `{cmd_str}`...");
 
     let status = {
         #[cfg(windows)]
@@ -796,7 +796,7 @@ fn run_update_action(action: UpdateAction) -> anyhow::Result<()> {
     if !status.success() {
         anyhow::bail!("`{cmd_str}` failed with status {status}");
     }
-    println!("\n🎉 Update ran successfully! Please restart Codex.");
+    println!("\n🎉 Update ran successfully! Please restart openClipar.");
     Ok(())
 }
 
@@ -804,7 +804,7 @@ fn run_update_command() -> anyhow::Result<()> {
     #[cfg(debug_assertions)]
     {
         anyhow::bail!(
-            "`codex update` is not available in debug builds. Install a release build of Codex to use this command."
+            "`openclipar update` is not available in debug builds. Install a release build of openClipar to use this command."
         );
     }
 
@@ -812,7 +812,7 @@ fn run_update_command() -> anyhow::Result<()> {
     {
         let Some(action) = codex_tui::get_update_action() else {
             anyhow::bail!(
-                "Could not detect the Codex installation method. Please update manually: https://developers.openai.com/codex/cli/"
+                "Could not detect the openClipar installation method. Please update manually, e.g. `npm install -g openclipar@latest`: https://github.com/anguzuDaniel/openClipar#updating-openclipar"
             );
         };
         run_update_action(action)

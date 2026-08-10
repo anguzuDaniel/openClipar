@@ -217,8 +217,7 @@ log *args:
 # already-published set of platform binaries. Dry-run by default; pass --publish
 # (requires `npm login`) to actually publish.
 #   just publish-readme-patch 0.1.3 0.1.0            # dry-run
-#   just publish-readme-patch 0.1.3 0.1.0 --publish  # publish
+# just publish-readme-patch 0.1.3 0.1.0 --publish  # publish
 [no-cd]
 publish-readme-patch *args:
     {{ python }} {{ justfile_directory() }}/scripts/publish_readme_patch.py {args}
-

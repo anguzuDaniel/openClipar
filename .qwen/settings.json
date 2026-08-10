@@ -23,7 +23,23 @@
       "Bash(git ls-remote *)",
       "Bash(ruby *)",
       "Bash(pnpm exec *)",
-      "Bash(sleep *)"
+      "Bash(sleep *)",
+      "Bash(sed *)",
+      "Bash(cargo update *)",
+      "Bash(grep *)",
+      "Bash(cat *)",
+      "Bash(du *)",
+      "Bash(cargo test *)",
+      "Bash(jq *)",
+      "Bash(ls *)",
+      "Bash(pgrep *)",
+      "Bash(mkdir *)",
+      "Bash(tar *)",
+      "Bash(head *)",
+      "Bash(tr *)",
+      "Bash(npm whoami)",
+      "Bash(npm pack *)",
+      "Bash(open *)"
     ]
   },
   "$version": 4

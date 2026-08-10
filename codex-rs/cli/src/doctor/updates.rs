@@ -132,9 +132,9 @@ fn push_cached_version_details(details: &mut Vec<String>, version_file: &Path) {
 
 fn update_action_label(context: &InstallContext) -> &'static str {
     match &context.method {
-        InstallMethod::Npm => "npm install -g openclipar",
-        InstallMethod::Bun => "bun install -g openclipar",
-        InstallMethod::Pnpm => "pnpm add -g openclipar",
+        InstallMethod::Npm => "npm install -g openclipar@latest",
+        InstallMethod::Bun => "bun install -g openclipar@latest",
+        InstallMethod::Pnpm => "pnpm add -g openclipar@latest",
         InstallMethod::Brew => "brew upgrade --cask codex",
         InstallMethod::Standalone { .. } => "standalone installer",
         InstallMethod::Other => "manual or unknown",
@@ -224,14 +224,14 @@ mod tests {
                 method: InstallMethod::Npm,
                 package_layout: None,
             }),
-            "npm install -g openclipar"
+            "npm install -g openclipar@latest"
         );
         assert_eq!(
             update_action_label(&InstallContext {
                 method: InstallMethod::Pnpm,
                 package_layout: None,
             }),
-            "pnpm add -g openclipar"
+            "pnpm add -g openclipar@latest"
         );
         assert_eq!(
             update_action_label(&InstallContext {

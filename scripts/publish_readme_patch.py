@@ -102,7 +102,9 @@ def main() -> int:
                 cmd += ["--otp", args.otp]
         else:
             cmd = ["npm", "pack", "--dry-run"]
-        print(f"Staged openclipar@{args.version} (binaries {args.binaries_version}) in {staging}")
+        print(
+            f"Staged openclipar@{args.version} (binaries {args.binaries_version}) in {staging}"
+        )
         printable = [("--otp" if c == args.otp and args.otp else c) for c in cmd]
         print(f"Running: {' '.join(printable)} (cwd={staging})")
         result = subprocess.run(cmd, cwd=staging)

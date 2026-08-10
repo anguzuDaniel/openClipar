@@ -1,11 +1,10 @@
 ---
 source: tui/src/history_cell/tests.rs
-assertion_line: 1161
 expression: rendered
 ---
 ╭────────────────────────────────────────────────────────────╮
-│ ✨ Update available! 0.1.1 -> 9.9.9                        │
-│ Run pnpm add -g openclipar to update.                      │
+│ ✨ Update available! 0.1.4 -> 9.9.9                        │
+│ Run pnpm add -g openclipar@latest to update.               │
 │                                                            │
 │ See full release notes:                                    │
 │ https://github.com/anguzuDaniel/openClipar/releases/latest │

@@ -1,0 +1,18 @@
+---
+source: tui/src/chatwidget/tests/popups_and_settings.rs
+assertion_line: 3088
+expression: popup
+---
+  Model Providers
+  Switch the active provider or add a third-party API.
+  Active: openai
+
+  1. Amazon Bedrock (amazon-bedrock)  Built-in · (default base URL)
+  2. gpt-oss (lmstudio)               Built-in · http://localhost:1234/v1
+  3. gpt-oss (ollama)                 Built-in · http://localhost:11434/v1
+› 4. OpenAI (openai) (current)        Built-in · (default base URL)
+  5. Add provider…                    Add Claude, Gemini, Qwen, or another
+                                      OpenAI-compatible API
+  6. Sign in to OpenAI…               Use ChatGPT or an OpenAI API key
+
+  Press enter to confirm or esc to go back
