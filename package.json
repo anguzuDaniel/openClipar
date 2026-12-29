@@ -11,13 +11,14 @@
     "prettier": "^3.5.3"
   },
   "resolutions": {
-    "@modelcontextprotocol/sdk": "1.26.0",
+    "@modelcontextprotocol/sdk": "1.32.0",
     "braces": "^3.0.3",
+    "cross-spawn@^7.0.0": "7.1.1",
     "esbuild": "0.28.1",
     "fast-uri": "3.1.1",
     "flatted": "3.4.2",
     "glob@10.4.5": "10.5.0",
-    "handlebars": "4.7.9",
+    "handlebars": "4.7.10",
     "hono": "4.12.25",
     "micromatch": "^4.0.8",
     "minimatch@3.1.2": "3.1.4",
@@ -25,6 +26,7 @@
     "path-to-regexp": "8.4.0",
     "picomatch@2.3.1": "2.3.2",
     "picomatch@4.0.3": "4.0.4",
+    "proxy-addr@^2.0.0": "2.0.8",
     "rollup": "4.59.0",
     "semver": "^7.7.1"
   },
@@ -37,6 +39,6 @@
   },
   "packageManager": "pnpm@10.33.0+sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319",
   "dependencies": {
-    "@anthropic-ai/claude-code": "^2.1.216"
+    "@anthropic-ai/claude-code": "2.1.251"
   }
 }
