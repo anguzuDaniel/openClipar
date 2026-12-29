@@ -44,6 +44,37 @@ bun install -g openclipar@latest
 pnpm add -g openclipar@latest
 ```
 
+For npm installations, `openclipar update` checks the published version before
+installing and verifies both the installed package and native binary afterward.
+An update cannot install a version that has only been bumped locally: the release
+must be published to npm first. Check what is available with
+`npm view openclipar version`.
+
+#### Automatic updates (npm)
+
+After installing a release containing the updater, run:
+
+```shell
+openclipar-auto-update --watch
+```
+
+This checks immediately, then every 24 hours, and installs newer stable releases
+without prompting. Keep this process running; stop it with Ctrl-C. It does not
+install a background service or modify your shell configuration. Running
+`openclipar-auto-update` without `--watch` performs a single verified update,
+which can also be invoked by your own scheduler. Restart existing openClipar
+sessions after an update. Updates use the npm installation belonging to the Node
+executable running the script, so use the same Node installation as your CLI.
+Bun, pnpm, and source installations should continue using their own update path.
+
+From a checkout, you can run the script immediately without waiting for a release:
+
+```shell
+node codex-cli/bin/update.js
+# Or keep checking daily:
+node codex-cli/bin/update.js --watch
+```
+
 You can check your current version and whether an update is available with:
 
 ```shell
