@@ -43,7 +43,9 @@ jobs:
 
   sdks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Forks without remote cache credentials compile Codex and V8 locally.
+    # Keep a bounded cold-build budget separate from the SDK test budget.
+    timeout-minutes: 90
     environment:
       name: bazel
       deployment: false
@@ -78,7 +80,17 @@ jobs:
         with:
           target: x86_64-unknown-linux-gnu
 
+      - name: Restore bazel repository cache
+        id: restore_bazel
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ steps.setup_bazel.outputs.repository-cache-path }}
+          key: bazel-cache-x86_64-unknown-linux-gnu-${{ hashFiles('MODULE.bazel', 'codex-rs/Cargo.lock', 'codex-rs/Cargo.toml') }}
+          restore-keys: |
+            bazel-cache-x86_64-unknown-linux-gnu-
+
       - name: Build codex with Bazel
+        timeout-minutes: 70
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         shell: bash
@@ -149,10 +161,11 @@ jobs:
         run: pnpm -r --filter ./sdk/typescript run lint
 
       - name: Test SDK packages
+        timeout-minutes: 10
         run: pnpm -r --filter ./sdk/typescript run test
 
       - name: Save bazel repository cache
-        if: always() && !cancelled() && steps.setup_bazel.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.restore_bazel.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:

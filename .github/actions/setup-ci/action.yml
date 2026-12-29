@@ -69,10 +69,34 @@ runs:
     - name: Install DotSlash
       uses: facebook/install-dotslash@1e4e7b3e07eaca387acb98f1d4720e0bee8dbb6a # v2
 
-    - name: Install just
+    - name: Install just (Unix)
+      if: runner.os != 'Windows'
       uses: taiki-e/install-action@44c6d64aa62cd779e873306675c7a58e86d6d532 # v2.62.49
       with:
         tool: just@1.51.0
+
+    # Avoid the install-action cargo-binstall fallback, which requires unzip
+    # on Windows. PowerShell can extract the pinned release directly.
+    - name: Install just (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $archive = Join-Path $env:RUNNER_TEMP 'just-1.51.0-x86_64-pc-windows-msvc.zip'
+        $installDir = Join-Path $env:RUNNER_TEMP 'just-1.51.0'
+        Invoke-WebRequest `
+          -Uri 'https://github.com/casey/just/releases/download/1.51.0/just-1.51.0-x86_64-pc-windows-msvc.zip' `
+          -OutFile $archive
+        $expectedHash = '09d1138b6845e73f04bff5e26be3f57663bddca25e36fe6241d28a5aa310b64e'
+        if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $expectedHash) {
+          throw 'just release archive SHA256 mismatch'
+        }
+        Expand-Archive -Path $archive -DestinationPath $installDir -Force
+        & (Join-Path $installDir 'just.exe') --version
+        if ($LASTEXITCODE -ne 0) {
+          throw 'just installation verification failed'
+        }
+        $installDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
     # Some integration tests spawn DotSlash from a stable system path rather
     # than inheriting the action-local PATH entry.
