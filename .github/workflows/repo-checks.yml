@@ -43,6 +43,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Test npm updater
+        run: node --test codex-cli/bin/update.test.js
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
