@@ -1717,6 +1717,7 @@ impl ModelClientSession {
             turn.has_metadata_header = responses_metadata.has_turn_metadata()
         )
     )]
+    #[allow(clippy::too_many_arguments)]
     async fn stream_anthropic_messages_api(
         &self,
         prompt: &Prompt,
