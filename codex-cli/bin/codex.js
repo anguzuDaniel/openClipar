@@ -6,6 +6,7 @@ import { existsSync, realpathSync } from "fs";
 import { createRequire } from "node:module";
 import path from "path";
 import { fileURLToPath } from "url";
+import { updateNpm } from "./update.js";
 
 // __dirname equivalent in ESM
 const __filename = fileURLToPath(import.meta.url);
@@ -105,6 +106,22 @@ function findCodexExecutable() {
   throw new Error(
     `Missing optional dependency ${platformPackage}. Reinstall openClipar: ${updateCommand}`,
   );
+}
+
+// Handle npm updates before resolving the native binary, so a broken optional
+// dependency can still be repaired. Bun/pnpm retain their native update paths.
+if (
+  process.argv.length === 3 &&
+  process.argv[2] === "update" &&
+  !["bun", "pnpm"].includes(detectPackageManager())
+) {
+  try {
+    updateNpm({ packageRoot: codexPackageRoot });
+  } catch (error) {
+    console.error(`openClipar update failed: ${error.message}`);
+    process.exit(1);
+  }
+  process.exit(0);
 }
 
 const binaryPath = findCodexExecutable();

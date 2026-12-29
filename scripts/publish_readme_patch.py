@@ -77,7 +77,7 @@ def main() -> int:
         "bin": base["bin"],
         "type": base.get("type", "module"),
         "engines": base.get("engines", {"node": ">=16"}),
-        "files": ["bin/codex.js", "README.md", "LICENSE", "NOTICE"],
+        "files": ["bin/codex.js", "bin/update.js", "README.md", "LICENSE", "NOTICE"],
         "repository": base.get("repository"),
         "optionalDependencies": {
             alias: f"npm:{base['name']}@{args.binaries_version}-{suffix}"
@@ -88,7 +88,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="openclipar-readme-patch-") as tmp:
         staging = Path(tmp)
         (staging / "bin").mkdir(parents=True)
-        shutil.copy2(CODEX_CLI_ROOT / "bin" / "codex.js", staging / "bin" / "codex.js")
+        for filename in ("codex.js", "update.js"):
+            shutil.copy2(CODEX_CLI_ROOT / "bin" / filename, staging / "bin" / filename)
         shutil.copy2(README, staging / "README.md")
         shutil.copy2(CODEX_CLI_ROOT / "LICENSE", staging / "LICENSE")
         shutil.copy2(CODEX_CLI_ROOT / "NOTICE", staging / "NOTICE")
