@@ -2,6 +2,13 @@ name: cargo-deny
 
 on:
   workflow_call:
+  workflow_dispatch:
+  schedule:
+    # New advisories can affect an unchanged lockfile between releases.
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
 
 jobs:
   cargo-deny:
