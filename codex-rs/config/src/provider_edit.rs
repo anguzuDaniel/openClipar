@@ -12,8 +12,9 @@
 //!   * Only provider transport is written (base URL, wire API, auth env var,
 //!     headers). Model definitions are never touched, so the model catalog is
 //!     left intact.
-//!   * API keys are referenced by environment variable name only; no secret is
-//!     written to disk.
+//!   * Authentication settings round-trip with the provider definition. Inline
+//!     bearer tokens are persisted in plaintext; prefer environment references
+//!     or command-backed authentication to keep secrets out of config.toml.
 
 use std::collections::HashMap;
 use std::fs;
@@ -203,7 +204,7 @@ fn apply_provider_edits_blocking(
 
     for edit in edits {
         match edit {
-            ProviderEdit::Upsert { id, provider } => upsert_in_doc(&mut doc, &id, &provider),
+            ProviderEdit::Upsert { id, provider } => upsert_in_doc(&mut doc, &id, &provider)?,
             ProviderEdit::Remove { id } => {
                 if !remove_in_doc(&mut doc, &id) {
                     return Err(ProviderEditError::NotFound(id));
@@ -266,10 +267,25 @@ fn remove_in_doc(doc: &mut DocumentMut, id: &str) -> bool {
     removed
 }
 
-fn upsert_in_doc(doc: &mut DocumentMut, id: &str, provider: &ModelProviderInfo) {
-    if let Some(providers) = ensure_model_providers_table(doc) {
-        providers.insert(id, TomlItem::Table(serialize_provider(provider)));
-    }
+fn upsert_in_doc(
+    doc: &mut DocumentMut,
+    id: &str,
+    provider: &ModelProviderInfo,
+) -> Result<(), ProviderEditError> {
+    // Use the provider's canonical serializer so new fields cannot silently
+    // disappear when a definition is saved through this API.
+    let raw = toml::to_string(provider)
+        .map_err(|err| std::io::Error::new(ErrorKind::InvalidInput, err))?;
+    let serialized = raw
+        .parse::<DocumentMut>()
+        .map_err(|err| std::io::Error::new(ErrorKind::InvalidData, err))?;
+    let mut entry = serialized.as_table().clone();
+    entry.set_implicit(false);
+    let providers = ensure_model_providers_table(doc).ok_or_else(|| {
+        std::io::Error::new(ErrorKind::InvalidData, "model_providers must be a table")
+    })?;
+    providers.insert(id, TomlItem::Table(entry));
+    Ok(())
 }
 
 fn ensure_model_providers_table(doc: &mut DocumentMut) -> Option<&mut TomlTable> {
@@ -281,77 +297,11 @@ fn ensure_model_providers_table(doc: &mut DocumentMut) -> Option<&mut TomlTable>
         .and_then(ensure_table_for_write)
 }
 
-fn serialize_provider(provider: &ModelProviderInfo) -> TomlTable {
-    let mut entry = TomlTable::new();
-    entry.set_implicit(false);
-
-    entry["name"] = value(provider.name.clone());
-    if let Some(base_url) = &provider.base_url {
-        entry["base_url"] = value(base_url.clone());
-    }
-    if let Some(env_key) = &provider.env_key {
-        entry["env_key"] = value(env_key.clone());
-    }
-    if let Some(instructions) = &provider.env_key_instructions {
-        entry["env_key_instructions"] = value(instructions.clone());
-    }
-    // wire_api always serialized so round-trips are lossless for Chat providers.
-    entry["wire_api"] = value(provider.wire_api.to_string());
-    if let Some(query_params) = &provider.query_params
-        && !query_params.is_empty()
-    {
-        entry["query_params"] = TomlItem::Table(table_from_pairs(query_params));
-    }
-    if let Some(http_headers) = &provider.http_headers
-        && !http_headers.is_empty()
-    {
-        entry["http_headers"] = TomlItem::Table(table_from_pairs(http_headers));
-    }
-    if let Some(env_http_headers) = &provider.env_http_headers
-        && !env_http_headers.is_empty()
-    {
-        entry["env_http_headers"] = TomlItem::Table(table_from_pairs(env_http_headers));
-    }
-    if let Some(retries) = provider.request_max_retries {
-        entry["request_max_retries"] = value(retries as i64);
-    }
-    if let Some(retries) = provider.stream_max_retries {
-        entry["stream_max_retries"] = value(retries as i64);
-    }
-    if let Some(timeout) = provider.stream_idle_timeout_ms {
-        entry["stream_idle_timeout_ms"] = value(timeout as i64);
-    }
-    if let Some(timeout) = provider.websocket_connect_timeout_ms {
-        entry["websocket_connect_timeout_ms"] = value(timeout as i64);
-    }
-    if provider.requires_openai_auth {
-        entry["requires_openai_auth"] = value(true);
-    }
-    if provider.supports_websockets {
-        entry["supports_websockets"] = value(true);
-    }
-
-    entry
-}
-
-fn table_from_pairs(pairs: &HashMap<String, String>) -> TomlTable {
-    let mut entries: Vec<_> = pairs.iter().collect();
-    entries.sort_by_key(|(key, _)| (*key).clone());
-    let mut table = TomlTable::new();
-    table.set_implicit(false);
-    for (key, value_str) in entries {
-        table.insert(key, value(value_str.clone()));
-    }
-    table
-}
-
 fn ensure_table_for_write(item: &mut TomlItem) -> Option<&mut TomlTable> {
     match item {
         TomlItem::Table(table) => Some(table),
         TomlItem::Value(value) => {
-            let table = value
-                .as_inline_table()
-                .map_or_else(new_implicit_table, table_from_inline);
+            let table = table_from_inline(value.as_inline_table()?);
             *item = TomlItem::Table(table);
             item.as_table_mut()
         }

@@ -25,6 +25,7 @@ use codex_client::EncodedJsonBody;
 use codex_client::HttpTransport;
 use codex_client::RequestCompression;
 use codex_client::RequestTelemetry;
+use codex_protocol::models::AgentMessageInputContent;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ResponseItem;
 use http::HeaderMap;
@@ -163,6 +164,7 @@ impl From<ResponsesApiRequest> for AnthropicMessagesRequest {
         } = request;
 
         let system = (!instructions.trim().is_empty()).then_some(instructions);
+        let mut tool_values = tools.unwrap_or_default();
 
         // Anthropic requires alternating-ish user/assistant turns built from
         // content blocks. We coalesce consecutive blocks with the same role so
@@ -184,6 +186,28 @@ impl From<ResponsesApiRequest> for AnthropicMessagesRequest {
 
         for item in input {
             match item {
+                ResponseItem::AdditionalTools { tools, .. } => tool_values.extend(tools),
+                ResponseItem::AgentMessage {
+                    author,
+                    recipient,
+                    content,
+                    ..
+                } => {
+                    let text = content
+                        .into_iter()
+                        .filter_map(|part| match part {
+                            AgentMessageInputContent::InputText { text } => Some(text),
+                            AgentMessageInputContent::EncryptedContent { .. } => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if !text.trim().is_empty() {
+                        push_block(
+                            "user",
+                            json!({ "type": "text", "text": format!("{author} to {recipient}:\n{text}") }),
+                        );
+                    }
+                }
                 ResponseItem::Message { role, content, .. } => {
                     let role = anthropic_role(&role);
                     for block in anthropic_content_blocks(content) {
@@ -228,9 +252,7 @@ impl From<ResponsesApiRequest> for AnthropicMessagesRequest {
                 } => {
                     push_block("user", tool_result_block(call_id, output.to_string()));
                 }
-                ResponseItem::AdditionalTools { .. }
-                | ResponseItem::AgentMessage { .. }
-                | ResponseItem::Reasoning { .. }
+                ResponseItem::Reasoning { .. }
                 | ResponseItem::LocalShellCall { .. }
                 | ResponseItem::ToolSearchCall { .. }
                 | ResponseItem::ToolSearchOutput { .. }
@@ -243,7 +265,7 @@ impl From<ResponsesApiRequest> for AnthropicMessagesRequest {
             }
         }
 
-        let tools = anthropic_tools_from_responses_tools(tools.unwrap_or_default());
+        let tools = anthropic_tools_from_responses_tools(tool_values);
         let tool_choice = tools.is_some().then(|| anthropic_tool_choice(&tool_choice));
 
         Self {

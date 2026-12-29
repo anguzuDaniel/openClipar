@@ -131,6 +131,77 @@ fn converts_tools_to_anthropic_schema_and_tool_choice() {
 }
 
 #[test]
+fn preserves_additional_tools_and_readable_agent_messages() {
+    let input = vec![
+        ResponseItem::AdditionalTools {
+            id: None,
+            role: "developer".to_string(),
+            tools: vec![json!({ "type": "function", "name": "read_file" })],
+        },
+        ResponseItem::AgentMessage {
+            id: None,
+            author: "reviewer".to_string(),
+            recipient: "main".to_string(),
+            content: vec![
+                AgentMessageInputContent::InputText {
+                    text: "Review complete.".to_string(),
+                },
+                AgentMessageInputContent::EncryptedContent {
+                    encrypted_content: "opaque-payload".to_string(),
+                },
+                AgentMessageInputContent::InputText {
+                    text: "Check the tests.".to_string(),
+                },
+            ],
+            internal_chat_message_metadata_passthrough: None,
+        },
+        ResponseItem::AgentMessage {
+            id: None,
+            author: "reviewer".to_string(),
+            recipient: "main".to_string(),
+            content: vec![AgentMessageInputContent::EncryptedContent {
+                encrypted_content: "opaque-payload".to_string(),
+            }],
+            internal_chat_message_metadata_passthrough: None,
+        },
+    ];
+    let request = AnthropicMessagesRequest::from(base_request(
+        input,
+        Some(vec![json!({ "type": "function", "name": "exec_command" })]),
+    ));
+
+    assert_eq!(
+        serde_json::to_value(request).unwrap(),
+        json!({
+            "model": "claude-sonnet-4-5",
+            "max_tokens": DEFAULT_MAX_TOKENS,
+            "system": "You are Codex.",
+            "messages": [{
+                "role": "user",
+                "content": [{
+                    "type": "text",
+                    "text": "reviewer to main:\nReview complete.\nCheck the tests."
+                }]
+            }],
+            "tools": [
+                {
+                    "name": "exec_command",
+                    "description": "",
+                    "input_schema": { "type": "object", "properties": {} }
+                },
+                {
+                    "name": "read_file",
+                    "description": "",
+                    "input_schema": { "type": "object", "properties": {} }
+                }
+            ],
+            "tool_choice": { "type": "auto" },
+            "stream": true
+        })
+    );
+}
+
+#[test]
 fn required_tool_choice_maps_to_any() {
     let tools = vec![json!({
         "type": "function",

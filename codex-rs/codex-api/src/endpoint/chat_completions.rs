@@ -199,30 +199,42 @@ impl From<ResponsesApiRequest> for ChatCompletionsRequest {
                     arguments,
                     call_id,
                     ..
+                }
+                | ResponseItem::CustomToolCall {
+                    name,
+                    namespace,
+                    input: arguments,
+                    call_id,
+                    ..
                 } => {
-                    messages.push(ChatMessage::tool_call(
-                        flat_tool_name(namespace.as_deref(), &name),
-                        arguments,
-                        call_id,
-                    ));
+                    let tool_call = ChatToolCall {
+                        id: call_id,
+                        r#type: "function",
+                        function: ChatToolCallFunction {
+                            name: flat_tool_name(namespace.as_deref(), &name),
+                            arguments,
+                        },
+                    };
+                    // Calls from one model response must share an assistant
+                    // message, followed by the individual tool results.
+                    if let Some(last) = messages.last_mut()
+                        && last.role == "assistant"
+                        && let Some(tool_calls) = last.tool_calls.as_mut()
+                    {
+                        tool_calls.push(tool_call);
+                    } else {
+                        messages.push(ChatMessage {
+                            role: "assistant".to_string(),
+                            content: None,
+                            tool_calls: Some(vec![tool_call]),
+                            tool_call_id: None,
+                        });
+                    }
                 }
                 ResponseItem::FunctionCallOutput {
                     call_id, output, ..
                 } => {
                     messages.push(ChatMessage::tool_output(call_id, output));
-                }
-                ResponseItem::CustomToolCall {
-                    name,
-                    namespace,
-                    input,
-                    call_id,
-                    ..
-                } => {
-                    messages.push(ChatMessage::tool_call(
-                        flat_tool_name(namespace.as_deref(), &name),
-                        input,
-                        call_id,
-                    ));
                 }
                 ResponseItem::CustomToolCallOutput {
                     call_id, output, ..
@@ -287,19 +299,6 @@ impl ChatMessage {
                 tool_calls: None,
                 tool_call_id: None,
             },
-        }
-    }
-
-    fn tool_call(name: String, arguments: String, call_id: String) -> Self {
-        Self {
-            role: "assistant".to_string(),
-            content: None,
-            tool_calls: Some(vec![ChatToolCall {
-                id: call_id,
-                r#type: "function",
-                function: ChatToolCallFunction { name, arguments },
-            }]),
-            tool_call_id: None,
         }
     }
 
@@ -470,7 +469,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn converts_responses_request_to_chat_completions_request() {
+    fn converts_responses_request_with_parallel_tool_calls_and_follow_up() {
         let request = ResponsesApiRequest {
             model: "gpt-5.5".to_string(),
             instructions: "You are Codex.".to_string(),
@@ -492,10 +491,40 @@ mod tests {
                     call_id: "call_1".to_string(),
                     internal_chat_message_metadata_passthrough: None,
                 },
+                ResponseItem::CustomToolCall {
+                    id: None,
+                    status: None,
+                    name: "exec_command".to_string(),
+                    namespace: None,
+                    input: "{\"cmd\":\"pwd\"}".to_string(),
+                    call_id: "call_2".to_string(),
+                    internal_chat_message_metadata_passthrough: None,
+                },
                 ResponseItem::FunctionCallOutput {
                     id: None,
                     call_id: "call_1".to_string(),
                     output: FunctionCallOutputPayload::from_text("Mon".to_string()),
+                    internal_chat_message_metadata_passthrough: None,
+                },
+                ResponseItem::CustomToolCallOutput {
+                    id: None,
+                    name: None,
+                    call_id: "call_2".to_string(),
+                    output: FunctionCallOutputPayload::from_text("/workspace".to_string()),
+                    internal_chat_message_metadata_passthrough: None,
+                },
+                ResponseItem::FunctionCall {
+                    id: None,
+                    name: "exec_command".to_string(),
+                    namespace: None,
+                    arguments: "{\"cmd\":\"ls\"}".to_string(),
+                    call_id: "call_3".to_string(),
+                    internal_chat_message_metadata_passthrough: None,
+                },
+                ResponseItem::FunctionCallOutput {
+                    id: None,
+                    call_id: "call_3".to_string(),
+                    output: FunctionCallOutputPayload::from_text("README.md".to_string()),
                     internal_chat_message_metadata_passthrough: None,
                 },
             ],
@@ -551,9 +580,29 @@ mod tests {
                                 "name": "exec_command",
                                 "arguments": "{\"cmd\":\"date\"}"
                             }
+                        }, {
+                            "id": "call_2",
+                            "type": "function",
+                            "function": {
+                                "name": "exec_command",
+                                "arguments": "{\"cmd\":\"pwd\"}"
+                            }
                         }]
                     },
-                    {"role": "tool", "content": "Mon", "tool_call_id": "call_1"}
+                    {"role": "tool", "content": "Mon", "tool_call_id": "call_1"},
+                    {"role": "tool", "content": "/workspace", "tool_call_id": "call_2"},
+                    {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "id": "call_3",
+                            "type": "function",
+                            "function": {
+                                "name": "exec_command",
+                                "arguments": "{\"cmd\":\"ls\"}"
+                            }
+                        }]
+                    },
+                    {"role": "tool", "content": "README.md", "tool_call_id": "call_3"}
                 ],
                 "tools": [{
                     "type": "function",

@@ -51,6 +51,8 @@ name = "Anthropic"
 base_url = "https://api.anthropic.com/v1"
 env_key = "ANTHROPIC_API_KEY"
 wire_api = "chat"
+requires_openai_auth = false
+supports_websockets = false
         "#,
     )
     .unwrap();
@@ -80,6 +82,75 @@ async fn upsert_from_preset_round_trips_through_loader() {
     );
     assert_eq!(stored.env_key.as_deref(), Some("GEMINI_API_KEY"));
     assert_eq!(stored.wire_api, WireApi::Chat);
+}
+
+#[tokio::test]
+async fn upsert_round_trips_authentication_settings() {
+    let codex_home = TempDir::new().unwrap();
+    let mut expected = HashMap::new();
+    for (id, source) in [
+        (
+            "inline",
+            r#"
+name = "Inline credentials"
+wire_api = "chat"
+experimental_bearer_token = "test-token-not-a-real-secret"
+request_max_retries = 7
+stream_idle_timeout_ms = 12000
+query_params = {}
+[http_headers]
+x-custom = "value"
+[env_http_headers]
+x-api-key = "TEST_PROVIDER_KEY"
+"#,
+        ),
+        (
+            "command",
+            r#"
+name = "Command credentials"
+[auth]
+command = "test-token-command"
+args = ["--scope", "test"]
+timeout_ms = 1234
+refresh_interval_ms = 4321
+"#,
+        ),
+        (
+            "aws",
+            r#"
+name = "AWS credentials"
+[aws]
+profile = "test-profile"
+region = "us-east-1"
+"#,
+        ),
+    ] {
+        let provider: ModelProviderInfo = toml::from_str(source).unwrap();
+        upsert_provider(codex_home.path(), id.to_string(), provider.clone())
+            .await
+            .unwrap();
+        expected.insert(id.to_string(), provider);
+    }
+
+    assert_eq!(
+        load_user_providers(codex_home.path()).await.unwrap(),
+        expected
+    );
+}
+
+#[tokio::test]
+async fn upsert_rejects_non_table_providers_without_changing_config() {
+    let codex_home = TempDir::new().unwrap();
+    let config_path = codex_home.path().join(CONFIG_TOML_FILE);
+    let original = "model_providers = []\n";
+    fs::write(&config_path, original).unwrap();
+
+    let err = upsert_provider(codex_home.path(), "custom".to_string(), sample_provider())
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, ProviderEditError::Io(err) if err.kind() == ErrorKind::InvalidData));
+    assert_eq!(fs::read_to_string(config_path).unwrap(), original);
 }
 
 #[tokio::test]

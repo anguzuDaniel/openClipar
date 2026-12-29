@@ -42,6 +42,7 @@ mod catalog_permission_messages;
 mod cli_stream;
 mod client;
 mod client_websockets;
+mod client_wire_api_fallback;
 mod code_mode;
 mod code_mode_elicitation;
 mod codex_delegate;

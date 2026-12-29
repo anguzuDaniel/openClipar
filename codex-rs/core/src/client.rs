@@ -220,6 +220,8 @@ struct ModelClientState {
     include_attestation: bool,
     attestation_provider: Option<Arc<dyn AttestationProvider>>,
     disable_websockets: AtomicBool,
+    // Remember explicit endpoint migration for this provider client, across turns.
+    chat_requires_responses: AtomicBool,
     agent_identity_session_fallback: AgentIdentitySessionFallback,
     cached_websocket_session: StdMutex<WebsocketSession>,
 }
@@ -458,6 +460,7 @@ impl ModelClient {
                 include_attestation,
                 attestation_provider,
                 disable_websockets: AtomicBool::new(false),
+                chat_requires_responses: AtomicBool::new(false),
                 agent_identity_session_fallback: AgentIdentitySessionFallback::default(),
                 cached_websocket_session: StdMutex::new(WebsocketSession::default()),
             }),
@@ -1566,6 +1569,25 @@ impl ModelClientSession {
             .map(AuthManager::unauthorized_recovery);
         let mut pending_retry = PendingUnauthorizedRetry::default();
         loop {
+            if self
+                .client
+                .state
+                .chat_requires_responses
+                .load(Ordering::Relaxed)
+            {
+                return self
+                    .stream_responses_api(
+                        prompt,
+                        model_info,
+                        session_telemetry,
+                        effort,
+                        summary,
+                        service_tier,
+                        responses_metadata,
+                        inference_trace,
+                    )
+                    .await;
+            }
             let client_setup = self.client.current_client_setup().await?;
             let transport = self
                 .client
@@ -1614,6 +1636,23 @@ impl ModelClientSession {
             let stream_result = client.stream_request(request, options).await;
 
             match stream_result {
+                Err(err) if crate::wire_api_fallback::chat_completions_disabled(&err) => {
+                    let response_debug_context =
+                        extract_response_debug_context_from_api_error(&err);
+                    inference_trace_attempt.record_failed(
+                        &err,
+                        response_debug_context.request_id.as_deref(),
+                        /*output_items*/ &[],
+                    );
+                    tracing::info!(
+                        "provider disabled Chat Completions; switching to Responses HTTP for this session"
+                    );
+                    self.client
+                        .state
+                        .chat_requires_responses
+                        .store(true, Ordering::Relaxed);
+                    continue;
+                }
                 Ok(stream) => {
                     let (stream, _) = map_response_stream(
                         stream,
