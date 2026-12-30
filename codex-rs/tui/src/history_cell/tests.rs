@@ -1533,6 +1533,44 @@ fn completed_mcp_tool_call_multiple_outputs_inline_snapshot() {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "windows",
+    ignore = "snapshot path rendering differs on Windows"
+)]
+fn session_header_branding_with_provider() {
+    let cell = SessionHeaderHistoryCell::new(
+        "claude-sonnet".to_string(),
+        /*reasoning_effort*/ None,
+        /*show_fast_status*/ false,
+        test_path_buf("/tmp/project").abs().to_path_buf(),
+        "test",
+    )
+    .with_model_provider("Anthropic".to_string());
+
+    let rendered = render_lines(&cell.display_lines(/*width*/ 80)).join("\n");
+    insta::assert_snapshot!(rendered);
+}
+
+#[test]
+#[cfg_attr(
+    target_os = "windows",
+    ignore = "snapshot path rendering differs on Windows"
+)]
+fn session_header_branding_compact() {
+    let cell = SessionHeaderHistoryCell::new(
+        "unused".to_string(),
+        /*reasoning_effort*/ None,
+        /*show_fast_status*/ false,
+        test_path_buf("/tmp/project").abs().to_path_buf(),
+        "test",
+    )
+    .with_model_provider_configured(false);
+
+    let rendered = render_lines(&cell.display_lines(/*width*/ 24)).join("\n");
+    insta::assert_snapshot!(rendered);
+}
+
+#[test]
 fn session_header_includes_reasoning_level_when_present() {
     let cell = SessionHeaderHistoryCell::new(
         "gpt-4o".to_string(),
