@@ -1,5 +1,5 @@
-//! Recognizes explicit endpoint migration errors without guessing from status
-//! codes or localized error messages. Only rejected, non-streaming requests
+//! Recognizes explicit endpoint migration codes and known gateway migration
+//! messages, rather than guessing from status alone. Only rejected, non-streaming requests
 //! qualify, so fallback cannot replay a partially generated response.
 
 use codex_api::ApiError;
@@ -27,12 +27,25 @@ pub(crate) fn chat_completions_disabled(error: &ApiError) -> bool {
     ) && serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|body| {
-            body.get("error")
-                .and_then(|error| error.get("code"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+            body.get("error").map(|error| {
+                if error.get("code").and_then(Value::as_str) == Some("chat_completions_disabled") {
+                    return true;
+                }
+                if error.get("type").and_then(Value::as_str) != Some("new_api_error") {
+                    return false;
+                }
+                error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(|message| {
+                        (message.contains("does not support /v1/chat/completions")
+                            && message.contains("please use /v1/responses"))
+                            || (message.contains("不支持 /v1/chat/completions")
+                                && message.contains("请改用 /v1/responses"))
+                    })
+            })
         })
-        .is_some_and(|code| code == "chat_completions_disabled")
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
