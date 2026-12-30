@@ -2502,6 +2502,24 @@
       },
       "type": "object"
     },
+    "ProviderModelEntry": {
+      "additionalProperties": false,
+      "description": "A single model a provider serves, with an optional model-specific API key.\n\nProviders such as gateways expose many models, and some models require a different key than the provider's shared key. This lets a provider carry a catalog of models, each optionally overriding the provider's key. When `api_key` is `None`, the provider's own key (env var or `experimental_bearer_token`) is used.\n\nSecurity note: an inline `api_key` is written to `config.toml` in plaintext, like `experimental_bearer_token`.",
+      "properties": {
+        "api_key": {
+          "description": "Optional model-specific API key. When set, it overrides the provider's shared key for requests using this model.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model id this provider serves (for example, `gpt-5` or `claude-opus-4-1`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
     "RawMcpServerConfig": {
       "additionalProperties": false,
       "description": "Raw MCP config shape used for deserialization and supported-field JSON Schema generation.\n\nFields that are accepted only to produce targeted validation errors should be skipped in the generated schema.\n\nKeep `TryFrom<RawMcpServerConfig> for McpServerConfig` exhaustively destructuring this struct so new TOML fields cannot be added here without updating the validation/mapping logic that produces [`McpServerConfig`].",
@@ -5505,6 +5523,17 @@
       "additionalProperties": {
         "$ref": "#/definitions/ProjectConfig"
       },
+      "type": "object"
+    },
+    "provider_model_catalog": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/definitions/ProviderModelEntry"
+        },
+        "type": "array"
+      },
+      "default": null,
+      "description": "Per-provider model catalog: maps a provider id to the list of models it serves, each with an optional model-specific API key. This lets a gateway provider carry many model ids (some needing their own key) and lets `/model` present them for selection. Additive: providers without a catalog entry simply have no saved model list.",
       "type": "object"
     },
     "provider_models": {

@@ -53,7 +53,7 @@ jobs:
   build:
     needs: tag-check
     name: Build - ${{ matrix.runner }} - ${{ matrix.target }} - ${{ matrix.bundle }}
-    runs-on: ${{ matrix.runs_on || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     # Release builds can take a long time, so leave some headroom to avoid
     # having to restart the full workflow due to a timeout.
     timeout-minutes: 180
@@ -76,25 +76,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          # Use explicit architectures and the newer ARM pool after 0.1.5
+          # failed to acquire macos-15 runners.
+          - runner: macos-26
             target: aarch64-apple-darwin
             bundle: primary
             artifact_name: aarch64-apple-darwin
             binaries: "codex codex-code-mode-host codex-responses-api-proxy"
             build_dmg: "false"
-          - runner: macos-15
+          - runner: macos-26
             target: aarch64-apple-darwin
             bundle: app-server
             artifact_name: aarch64-apple-darwin-app-server
             binaries: "codex-app-server codex-code-mode-host"
             build_dmg: "false"
-          - runner: macos-15
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
             bundle: primary
             artifact_name: x86_64-apple-darwin
             binaries: "codex codex-code-mode-host codex-responses-api-proxy"
             build_dmg: "false"
-          - runner: macos-15
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
             bundle: app-server
             artifact_name: x86_64-apple-darwin-app-server
@@ -256,6 +258,20 @@ jobs:
           name: cargo-timings-rust-release-${{ matrix.target }}-${{ matrix.bundle }}
           path: codex-rs/target/**/cargo-timings/cargo-timing.html
           if-no-files-found: warn
+
+      - name: Verify CLI release version
+        if: ${{ matrix.bundle == 'primary' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          expected="${GITHUB_REF_NAME#rust-v}"
+          actual="$("target/${TARGET}/release/codex" --version)"
+          [[ "$actual" == "openclipar $expected" ]] || {
+            echo "Expected openclipar $expected, found: $actual" >&2
+            exit 1
+          }
 
       - name: Build symbols archive and strip binaries
         shell: bash
@@ -801,6 +817,34 @@ jobs:
 
             exit "${publish_status}"
           done
+
+      - name: Verify published npm installation
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          NPM_TAG: ${{ needs.release.outputs.npm_tag }}
+        run: |
+          set -euo pipefail
+          smoke_dir="${RUNNER_TEMP}/openclipar-release-smoke"
+          # Allow registry propagation before checking the actual native binary.
+          for attempt in {1..6}; do
+            if npm install --prefix "$smoke_dir" "openclipar@${VERSION}" --prefer-online; then
+              break
+            fi
+            if [[ "$attempt" == 6 ]]; then
+              exit 1
+            fi
+            sleep 10
+          done
+          actual="$(node "$smoke_dir/node_modules/openclipar/bin/codex.js" --version)"
+          [[ "$actual" == "openclipar ${VERSION}" ]] || {
+            echo "Published binary version mismatch: $actual" >&2
+            exit 1
+          }
+          published="$(npm view "openclipar@${NPM_TAG:-latest}" version --prefer-online)"
+          [[ "$published" == "$VERSION" ]] || {
+            echo "npm dist-tag points to $published, expected $VERSION" >&2
+            exit 1
+          }
 
   deploy-dev-website:
     name: Trigger developers.openai.com deploy
