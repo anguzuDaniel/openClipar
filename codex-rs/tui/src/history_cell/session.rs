@@ -393,24 +393,27 @@ impl HistoryCell for SessionHeaderHistoryCell {
             ])
         };
 
-        // Large, centered ASCII-art title (figlet "small") in green + bold,
-        // followed by a centered version line.
-        const BANNER: [&str; 5] = [
-            "                    ___ _ _                ",
-            " ___ _ __  ___ _ _ / __| (_)_ __  __ _ _ _ ",
-            "/ _ \\ '_ \\/ -_) ' \\ (__| | | '_ \\/ _` | '_|",
-            "\\___/ .__/\\___|_||_\\___|_|_| .__/\\__,_|_|  ",
-            "    |_|                    |_|             ",
-        ];
-        let banner_style = Style::default().green().bold();
-        let mut title_lines: Vec<Line<'static>> = BANNER
-            .iter()
-            .map(|row| center_line(row, banner_style))
-            .collect();
-        title_lines.push(center_line(
-            &format!("v{}", self.version),
-            Style::default().green(),
-        ));
+        let wordmark = format!(">_ {}", crate::version::APP_NAME);
+        let version = format!("v{}", self.version);
+        let title_width = UnicodeWidthStr::width(wordmark.as_str()) + 3 + version.len();
+        let mut title_lines = if title_width <= center_width {
+            vec![Line::from(vec![
+                " ".repeat(center_width.saturating_sub(title_width) / 2)
+                    .into(),
+                wordmark.cyan().bold(),
+                "   ".into(),
+                version.dim(),
+            ])]
+        } else {
+            vec![
+                center_line(&wordmark, Style::default().cyan().bold()),
+                center_line(&version, Style::default().dim()),
+            ]
+        };
+        const TAGLINE: &str = "Your terminal. Your models.";
+        if center_width >= UnicodeWidthStr::width(TAGLINE) {
+            title_lines.push(center_line(TAGLINE, Style::default().dim()));
+        }
 
         const CHANGE_MODEL_HINT_COMMAND: &str = "/model";
         const CHANGE_MODEL_HINT_EXPLANATION: &str = " to change";
