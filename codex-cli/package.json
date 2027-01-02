@@ -1,6 +1,6 @@
 {
   "name": "openclipar",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "openClipar is a coding agent that runs locally on your computer. Independent fork of OpenAI Codex CLI.",
   "license": "Apache-2.0",
   "bin": {
